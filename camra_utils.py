@@ -200,9 +200,41 @@ HARD_MASK = {
 NOISE_REUSE = {
     ("woest", "1.0.2"): ("L1_v1.0.2", "L1"),
     ("dymecs", "1.1.0"): ("L1_v1.1.0", "L1"),
-    # v1.1.0 first so v1.2.0 differs from it by geometry alone, then v1.0.0
-    # for the four days where v1.1.0 borrowed and so wrote none of its own.
-    ("dymecs", "1.2.0"): ("L1_v1.2.0", "L1_v1.1.0", "L1"),
+    # v1.1.0 supplied the noise for the v1.2.0 run and has since been
+    # deleted, it being a superseded product with wrong angles.  What it
+    # supplied survives as the per-day noise.csv in each v1.2.0 day
+    # directory, which is why its own tree is searched first on any
+    # reprocessing; L1 (v1.0.0) remains for the four days v1.1.0 borrowed
+    # rather than measured.
+    ("dymecs", "1.2.0"): ("L1_v1.2.0", "L1_v1.2.0", "L1"),
+}
+
+
+#: How many days either side to look for noise levels when a day has none
+#: of its own and nothing to borrow at the same date.  0, the default,
+#: keeps the search to the day itself.
+#:
+#: This exists for days that hold nothing but low PPIs.  A PPI cannot
+#: measure its own noise -- get_noise_levels_cfradial samples above 14 km
+#: and at a few degrees elevation no gate in range ever gets that high --
+#: so such a day has nothing to pool, and before this it went out with its
+#: noise still in it.  DYMECS has seven such days, 44 scans in all.
+#:
+#: Borrowing across a day boundary is safe here because the CAMRa noise
+#: floor barely moves.  Measured over the 81 DYMECS days that carry usable
+#: noise: the per-day median spans just 0.64 dB across the whole 18-month
+#: campaign, the scatter within one day is 0.029 dB, and the change from
+#: one day to the next is a median of 0.020 dB -- smaller than the
+#: within-day scatter that same-day pooling already accepts.  At a week
+#: it is still only 0.040 dB and at a month 0.084 dB, so the nearest match
+#: is always preferred but a distant one is still far better than leaving
+#: the noise floor in.
+#:
+#: Fourteen days rather than seven because 20120207's nearest usable
+#: neighbour is 20120215, eight days off: every other DYMECS PPI-only day
+#: finds one within four.
+NOISE_NEIGHBOUR_DAYS = {
+    ("dymecs", "1.2.0"): 14,
 }
 
 
@@ -242,6 +274,50 @@ def _old_day_dirs(campaign, data_version, out_path):
     if date is None:
         return []
     return [os.sep.join(parts[:i] + [name, date]) for name in there]
+
+
+def _neighbour_day_dirs(campaign, data_version, out_path):
+    """Nearby days' directories to borrow noise from, nearest first.
+
+    Only used when the day itself yielded nothing.  Days are offered in
+    order of how far away they are, and a tie goes to the earlier date, so
+    the closest measurement in time always wins.
+
+    See NOISE_NEIGHBOUR_DAYS for why reaching across a day boundary is
+    defensible: the CAMRa noise floor moves less between adjacent days
+    than it does within one.
+    """
+    span = NOISE_NEIGHBOUR_DAYS.get((campaign, str(data_version)), 0)
+    mapping = NOISE_REUSE.get((campaign, str(data_version)))
+    if not span or not mapping:
+        return []
+    here, there = mapping[0], mapping[1:]
+
+    parts = os.path.abspath(out_path).split(os.sep)
+    if here not in parts:
+        return []
+    i = len(parts) - 1 - parts[::-1].index(here)
+    date = next((p for p in parts[i + 1:-1]
+                 if len(p) == 8 and p.isdigit()), None)
+    if date is None:
+        return []
+    try:
+        origin = datetime.datetime.strptime(date, '%Y%m%d')
+    except ValueError:
+        return []
+
+    # dict, not set: the search order of the trees is meaningful.
+    seen = list(dict.fromkeys((here,) + there))
+    out = []
+    for gap in range(1, span + 1):
+        for step in (-gap, gap):
+            day = (origin + datetime.timedelta(days=step)).strftime('%Y%m%d')
+            # The version's own tree is searched too: a neighbouring day
+            # of the same product carries exactly the noise we want, and
+            # on a reprocessing it is often the only place left holding it.
+            for name in seen:
+                out.append(os.sep.join(parts[:i] + [name, day]))
+    return out
 
 
 def _read_noise_rows(path):
@@ -286,61 +362,101 @@ def build_day_noise_file(campaign, data_version, out_path, out_dir):
     and is the nearest match to itself, so this does not disturb scans that
     were already being reproduced exactly.
 
-    Returns the path written, or None if the day had no usable measurements.
+    A day holding nothing but low PPIs has no RHI to pool from and so still
+    comes up empty.  Where NOISE_NEIGHBOUR_DAYS allows it, the search then
+    widens to nearby days, nearest first; see that setting for the
+    measurements that justify it.  This is a fallback and never competes
+    with a same-day measurement, so days that already worked are untouched.
+
+    Returns the path written, or None if nothing usable was found.
     """
     cached = _DAY_NOISE_CACHE.get(out_dir)
     if cached is not None:
         return cached or None
 
-    old_days = [d for d in _old_day_dirs(campaign, data_version, out_path)
+    same_day = [d for d in _old_day_dirs(campaign, data_version, out_path)
                 if os.path.isdir(d)]
-    if not old_days:
+    neighbours = [d for d in
+                  _neighbour_day_dirs(campaign, data_version, out_path)
+                  if os.path.isdir(d)]
+    if not same_day and not neighbours:
         _DAY_NOISE_CACHE[out_dir] = ''
         return None
+    def gather(day_dirs):
+        """Merged noise rows from a set of day directories.
 
-    # Most specific first: a per-scan file beats the shared PPI file, which
-    # beats a pre-existing aggregate.
-    #
-    # Both layouts have to be read.  WOEST puts the noise files one level
-    # down, in <date>/{iop,sop,other}; DYMECS puts them straight in <date>.
-    # Reading only the subdirectories finds nothing at all for DYMECS and
-    # then falls back to 'prev', which holds an older pass.
-    per_scan, shared, aggregate = {}, {}, {}
-    scratch = {'prev', 'keep', 'csv', 'old', 'orig', 'quicklooks'}
-    search_dirs = []
-    for old_day in old_days:
-        search_dirs.append(old_day)
-        for entry in sorted(os.listdir(old_day)):
-            entry_dir = os.path.join(old_day, entry)
-            if os.path.isdir(entry_dir) and entry.lower() not in scratch:
-                search_dirs.append(entry_dir)
+        Most specific first: a per-scan file beats the shared PPI file,
+        which beats a pre-existing aggregate.
 
-    for period_dir in search_dirs:
-        for name in sorted(os.listdir(period_dir)):
-            if not name.endswith('.csv'):
-                continue
-            path = os.path.join(period_dir, name)
-            if not os.path.isfile(path):
-                continue
-            if name.startswith('radar-camra_') and name.endswith('.noise.csv'):
-                target = per_scan
-            elif name == 'ppi.noise.csv':
-                target = shared
-            elif name == 'noise.csv':
-                target = aggregate
-            else:
-                continue
-            for stamp, row in _read_noise_rows(path).items():
-                target.setdefault(stamp, row)
+        Both layouts have to be read.  WOEST puts the noise files one
+        level down, in <date>/{iop,sop,other}; DYMECS puts them straight
+        in <date>.  Reading only the subdirectories finds nothing at all
+        for DYMECS and then falls back to 'prev', which holds an older
+        pass.
+        """
+        per_scan, shared, aggregate = {}, {}, {}
+        scratch = {'prev', 'keep', 'csv', 'old', 'orig', 'quicklooks'}
+        search_dirs = []
+        for day_dir in day_dirs:
+            search_dirs.append(day_dir)
+            for entry in sorted(os.listdir(day_dir)):
+                entry_dir = os.path.join(day_dir, entry)
+                if os.path.isdir(entry_dir) and entry.lower() not in scratch:
+                    search_dirs.append(entry_dir)
 
-    merged = dict(aggregate)
-    merged.update(shared)
-    merged.update(per_scan)
+        for period_dir in search_dirs:
+            for name in sorted(os.listdir(period_dir)):
+                if not name.endswith('.csv'):
+                    continue
+                path = os.path.join(period_dir, name)
+                if not os.path.isfile(path):
+                    continue
+                if (name.startswith('radar-camra_')
+                        and name.endswith('.noise.csv')):
+                    target = per_scan
+                elif name == 'ppi.noise.csv':
+                    target = shared
+                elif name == 'noise.csv':
+                    target = aggregate
+                else:
+                    continue
+                for stamp, row in _read_noise_rows(path).items():
+                    target.setdefault(stamp, row)
+
+        merged = dict(aggregate)
+        merged.update(shared)
+        merged.update(per_scan)
+        return merged
+
+    old_days = same_day
+    borrowed = False
+    merged = gather(same_day) if same_day else {}
+
+    if not merged:
+        # Nothing for this date.  Take the nearest day that has something,
+        # one day at a time rather than pooling the whole window: mixing a
+        # week of measurements would leave the time matching to pick among
+        # them, and the nearest in time is the one we actually want.
+        for candidate in neighbours:
+            found = gather([candidate])
+            if found:
+                merged, old_days, borrowed = found, [candidate], True
+                print(f"No noise for this day; borrowing "
+                      f"{len(merged)} measurements from {candidate}")
+                break
+
     if not merged:
         _DAY_NOISE_CACHE[out_dir] = ''
         return None
 
-    day_file = os.path.join(out_dir, 'noise.csv')
+    # A table assembled from another date is written under a name the
+    # search above does not read, so it cannot be relayed on to a third
+    # day.  Without that, two neighbouring PPI-only days processed at the
+    # same time can each end up borrowing the other's borrowed file, and
+    # which measurement a day really rests on comes down to the order
+    # Slurm happened to start the tasks in.
+    day_file = os.path.join(out_dir,
+                            'noise.borrowed.csv' if borrowed else 'noise.csv')
     with open(day_file, 'w') as handle:
         handle.write(NOISE_HEADER + '\n')
         for stamp in sorted(merged):

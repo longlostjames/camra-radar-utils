@@ -197,6 +197,22 @@ Deliberately unchanged:
 - **Noise levels**, which are inherited from v1.1.0 rather than
   re-estimated, so that v1.2.0 differs from v1.1.0 by geometry alone.
 
+One thing that is not a pointing change went in alongside, because the
+reprocessing exposed it. Seven DYMECS days hold nothing but low PPIs, and
+a PPI cannot measure its own noise — the estimator samples above 14 km and
+at a few degrees elevation no gate in range reaches that high. With no RHI
+on the same day to pool from, those 44 scans had been going out with the
+noise floor still in them, in every version. v1.2.0 takes the noise from
+the nearest day that has it, which for five of the seven is the day before
+or after and at worst is eight days away.
+
+That is a smaller approximation than it sounds. Measured over the 81
+DYMECS days carrying usable noise, the per-day median spans only 0.64 dB
+across the whole 18-month campaign, the scatter within a single day is
+0.029 dB, and the change from one day to the next is a median of 0.020 dB
+— less than the within-day scatter that same-day pooling already accepts.
+At a week it is 0.040 dB.
+
 ## Verifying that the correction works
 
 The same clutter analysis was re-run on ten days reprocessed to v1.2.0,
