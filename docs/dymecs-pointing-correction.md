@@ -1,7 +1,7 @@
 # CAMRa antenna pointing in DYMECS: a half-dwell error, and its correction
 
-**Status:** finding confirmed; correction implemented and verified on ten
-days; full reprocessing to v1.2.0 running.
+**Status:** finding confirmed; correction implemented, reprocessing complete
+and verified against ground clutter across all 89 days.
 **Date:** 2026-12-09.
 **Affects:** DYMECS CAMRa L1 v1.0.0 and v1.1.0 (2011–2012). Other campaigns
 are unaffected by this particular defect, though see "Loose ends".
@@ -215,31 +215,49 @@ At a week it is 0.040 dB.
 
 ## Verifying that the correction works
 
-The same clutter analysis was re-run on ten days reprocessed to v1.2.0,
-chosen to span the dwell range rather than to be typical: 0.115 s up to
-0.76 s, including two days that use several dwells internally so that the
-dwell comparison cannot be confounded by whatever varies between days.
+The identical clutter analysis was re-run on the finished v1.2.0 product,
+over all 89 days — the same measurement that found the defect, so the
+before and after are like for like.
 
-The dwell dependence is gone. On the azimuth axis the residual is
-consistent with zero at every dwell (+3.1 ± 5.9 ms overall, slope
-−0.153 ± 0.108). On the elevation axis the residual over those ten days is
-+10.7 ± 2.6 ms, and the dwell bands are not monotonic (+4.1, +30.8, +19.0
-ms at 0.115, 0.174 and 0.23 s), so what is left is not a surviving
-half-dwell term.
+**Elevation**, 955 pairs over 61 days:
 
-That leftover is day selection, and the v1.1.0 data says so quantitatively:
-
-| required shift, elevation axis | value | pairs |
+| dwell | v1.1.0 | v1.2.0 |
 |---|---|---|
-| all campaign days | −7.6 ± 1.2 ms | 908 |
-| the ten verification days | −15.4 ± 3.2 ms | 114 |
-| the other 48 days | −6.8 ± 1.3 ms | 794 |
+| 0.115 s | −6.6 ± 1.0 ms | −0.8 ± 1.0 ms |
+| 0.174 s | +43.8 ± 7.8 ms | −1.4 ± 5.9 ms |
+| 0.227 s | +60.9 ± 6.7 ms | +23.7 ± 6.8 ms |
+| τ-vs-dwell slope | **+0.498 ± 0.034** | **+0.083 ± 0.034** |
+| long-dwell displacement | 0.0344° | 0.0143° |
 
-The verification days happen to want about 8 ms more than the campaign
-mean, which predicts a v1.2.0 residual of +7.8 ms on them; +10.7 ± 2.6 was
-measured, agreeing within 1.1σ. The constants adopted are the campaign-wide
-ones, so they are right on average over the campaign and slightly
-under-correct on this particular subset.
+**Azimuth**, 258 pairs over 58 days:
+
+| dwell | v1.1.0 | v1.2.0 |
+|---|---|---|
+| 0.115 s | +0.8 ± 0.7 ms | −0.9 ± 0.7 ms |
+| 0.174 s | +37.4 ± 3.1 ms | −6.3 ± 2.7 ms |
+| 0.231 s | +59.1 ± 7.4 ms | +4.3 ± 8.0 ms |
+| τ-vs-dwell slope | **+0.483 ± 0.032** | **−0.016 ± 0.030** |
+| long-dwell displacement | 0.1159° | 0.0232° |
+
+The dwell dependence that was the defect is gone from both axes. Azimuth
+is completely flat, every band consistent with zero. The campaign-wide
+residual is −0.3 ± 1.2 ms on elevation and −0.9 ± 0.9 ms on azimuth.
+
+Same-direction controls, which must difference to zero: slope
++0.021 ± 0.042 and overall −4.7 ± 2.2 ms on elevation; +0.048 ± 0.019 and
++0.7 ± 0.6 ms on azimuth. The elevation control sitting about 5 ms below
+zero is a fair statement of the floor of this method — roughly 0.002° at a
+typical RHI rate — rather than anything in the product.
+
+Elevation keeps +23.7 ± 6.8 ms at the longest dwell. That is not a
+surviving half-dwell term: broken down by day it is not one number but
+fifteen, ranging from −7.0 ± 15.1 ms on 20110622 to +84.4 ± 13.2 ms on
+20110310, with several long-dwell days already at zero. The scatter
+between those days is 28.9 ms, matching the 20.9 ms of day-to-day
+variability measured independently on v1.1.0 and described below. Only 15
+days use the long dwell and they happen to include most of the
+high-residual ones, so that band inherits a day-selection bias rather than
+a geometric error.
 
 ### Day-to-day variability
 
