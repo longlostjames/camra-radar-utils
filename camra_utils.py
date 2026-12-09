@@ -61,8 +61,358 @@ SNR_threshold_X=2.0; #3.5; 	# cross polar SNR threshold
 SNR_threshold_CXC=100; 	# rho_hv and L : 200 corresponds to bias of 0.995
 SNR_threshold_SPW=10.0; 	# spectral width thresholding
 
+#: Spectrum-width threshold as it stood for the v1.0.0/v1.0.1 releases, before
+#: it was raised to 10.0.  Reprocessings that must reproduce those products
+#: use this value; everything else uses the current one above.  The two differ
+#: by 10*log10(10/6) = 2.2 dB, which is ~1700 gates on a typical WOEST RHI.
+SNR_threshold_SPW_v101 = 6
 
-def read_camra_raw(filename, **kwargs):
+
+# Antenna angle and ray timing convention, per campaign and data version.
+# ----------------------------------------------------------------------
+# The raw files stamp both the time and the antenna angle at the end of each
+# ray, so both need moving back half a ray to the centre of the dwell that
+# CfRadial asks for.  The angle needs slightly less than half a ray, because
+# the antenna position is read a little before the ray ends; duration_offset
+# is minus that lag, measured from ground clutter by pointing_check.py.
+#
+# DYMECS is the exception and needs angle_at_ray_centre: its raw angles are
+# already at the centre of the dwell, so the half-ray term must not be
+# applied to them.  See that flag's note below.
+#
+# Keys are (campaign, data_version).  Entries present before v1.0.2 record
+# what was actually used, so an old product can be reproduced; do not change
+# them.  Anything not listed falls back to NO_ANGLE_TIMING, which is the
+# behaviour the code had before these became configurable.
+NO_ANGLE_TIMING = dict(duration_offset=0.0, duration_offset_ppi=0.0,
+                       time_at_ray_centre=False, angle_at_ray_centre=False)
+
+ANGLE_TIMING = {
+    # Measured 2026-12: RHI residual +12 +/- 3 ms on top of the -0.05 used
+    # for v1.0.0/v1.0.1, giving a 62 ms readout lag.  WOEST has too few
+    # reversing PPIs to measure the azimuth axis, so it takes the same lag
+    # on the single-readout-latency argument; PPIs are 34 of 9015 scans.
+    ("woest",   "1.0.2"): dict(duration_offset=-0.062,
+                               duration_offset_ppi=-0.062,
+                               time_at_ray_centre=True),
+    ("woest",   "1.0.0"): dict(duration_offset=-0.05,
+                               duration_offset_ppi=-0.12,
+                               time_at_ray_centre=False),
+    ("woest",   "1.0.1"): dict(duration_offset=-0.05,
+                               duration_offset_ppi=-0.12,
+                               time_at_ray_centre=False),
+    # Measured 2026-12-08 over the whole campaign, both axes.  DYMECS raw
+    # angles are already at the centre of the dwell, so v1.1.0's half-ray
+    # term was applied on top of a centring the data already had.  The
+    # evidence: convert each opposite-direction clutter pair to an implied
+    # timing residual and regress it against the dwell.  A fixed readout
+    # lag gives slope 0, a spurious half-ray term slope 0.5, a start/end
+    # convention flip slope 1.
+    #
+    #   DYMECS RHI   908 pairs, 58 days   slope +0.498 +/- 0.034
+    #   DYMECS PPI   203 pairs, 47 days   slope +0.483 +/- 0.032
+    #   control (same direction), 460 pairs      slope  0.00  +/- 0.02
+    #   WOEST RHI 20230621/22, both dwells       slope +0.004 +/- 0.054
+    #
+    # The WOEST day is the control that makes this specific to DYMECS: it
+    # runs 0.219 s and 0.422 s dwells at one rate on one day and does not
+    # move with dwell, so the half-ray term is right there and wrong here.
+    # With it dropped, what is left is -7.6 +/- 1.2 ms (RHI) and
+    # -9.6 +/- 0.9 ms (PPI).
+    #
+    # This hid because at DYMECS's commonest dwell, 0.115 s, the spurious
+    # half-ray term (+57.5 ms) nearly cancels v1.1.0's offsets, and all
+    # five days used to verify v1.1.0 ran that dwell.  It is a dwell
+    # effect, not a date effect - several days mix dwells internally - so
+    # it must key off ray_duration, which is what this flag does.
+    #
+    # Only the angle is established.  Nothing here measures the raw *time*
+    # convention, so time_at_ray_centre stays as v1.1.0 had it.
+    ("dymecs",  "1.2.0"): dict(duration_offset=-0.0076,
+                               duration_offset_ppi=-0.0096,
+                               time_at_ray_centre=True,
+                               angle_at_ray_centre=True),
+    # Superseded by 1.2.0: the half-ray term should not have been applied.
+    # These residuals were measured at a single dwell, which cannot tell a
+    # readout lag from 0.5*ray_duration - and 0.5 x 0.115 = 57 ms is most
+    # of the "72 and 66 ms readout lag" this comment used to claim.
+    ("dymecs",  "1.1.0"): dict(duration_offset=-0.072,
+                               duration_offset_ppi=-0.066,
+                               time_at_ray_centre=True),
+    # What v1.0.0 actually carries, measured from the files rather than
+    # taken from the source, which by then had moved on.
+    ("dymecs",  "1.0.0"): dict(duration_offset=-0.05,
+                               duration_offset_ppi=-0.118,
+                               time_at_ray_centre=False),
+    ("kasbex",  "1.0.0"): NO_ANGLE_TIMING,
+    ("picasso", "1.0.0"): NO_ANGLE_TIMING,
+    ("ccrest-m", "1.0.0"): NO_ANGLE_TIMING,
+}
+
+
+#: How to obtain the noise levels that get subtracted from each volume.
+#:
+#: "compute" estimates them from the volume itself and writes them beside the
+#: output as ``<output>.noise.csv``, which is what produced the 8826 noise
+#: files sitting in the WOEST v1.0.0/v1.0.1 tree.  "file" uses a noise file
+#: already present in the output directory and skips the subtraction when
+#: there is none -- the behaviour the code had before v1.0.2, kept as the
+#: default so other campaigns are unaffected.
+NOISE_MODE = {
+    ("woest", "1.0.2"): "compute",
+    ("dymecs", "1.1.0"): "compute",
+    ("dymecs", "1.2.0"): "compute",
+}
+
+
+def get_noise_mode(campaign, data_version):
+    """Whether to estimate noise levels per volume or expect a noise file."""
+    mode = NOISE_MODE.get((campaign, str(data_version)), "file")
+    print(f"Noise mode for {campaign} v{data_version}: {mode}")
+    return mode
+
+
+#: Campaign/version combinations whose moments are thresholded and speckle
+#: filtered the way v1.0.0/v1.0.1 did, rather than being left unmasked with
+#: QC_* flag fields.  WOEST v1.0.2 is a timing and pointing correction to the
+#: archived v1.0.1 product and nothing else, so it has to mask identically or
+#: users comparing the two would see a change that is not the one advertised.
+HARD_MASK = {
+    ("woest", "1.0.2"): True,
+    ("dymecs", "1.1.0"): True,
+    ("dymecs", "1.2.0"): True,
+}
+
+
+#: Reprocessings that should pick up the noise levels an earlier version
+#: already estimated, rather than estimating them again.  Keyed by
+#: (campaign, version) and giving (this version's L1 directory name, the
+#: earlier one's).
+#:
+#: Re-estimating is not merely wasted work.  get_noise_levels_cfradial picks
+#: its noise gates by height, height depends on elevation, and v1.0.2 shifts
+#: elevation - so a fresh estimate comes out a few 1e-5 dB different and the
+#: reprocessed reflectivities no longer match the published ones exactly.
+#: The noise did not change when we corrected the pointing timestamps, so the
+#: noise file should not either.
+#: The first name is this version's own directory, the rest are earlier
+#: versions to borrow from, in order of preference.
+NOISE_REUSE = {
+    ("woest", "1.0.2"): ("L1_v1.0.2", "L1"),
+    ("dymecs", "1.1.0"): ("L1_v1.1.0", "L1"),
+    # v1.1.0 first so v1.2.0 differs from it by geometry alone, then v1.0.0
+    # for the four days where v1.1.0 borrowed and so wrote none of its own.
+    ("dymecs", "1.2.0"): ("L1_v1.2.0", "L1_v1.1.0", "L1"),
+}
+
+
+NOISE_HEADER = "timestamp,noiseh,noisev,noisex,sdnoiseh,sdnoisev,sdnoisex"
+
+#: Built day noise tables, keyed by the directory they were written to, so
+#: the earlier version's tree is walked once per day rather than once per scan.
+_DAY_NOISE_CACHE = {}
+
+
+def _old_day_dirs(campaign, data_version, out_path):
+    """Earlier versions' directories for this scan's day, best first.
+
+    The v1.0.0/v1.0.1 tree nests as ``L1/<date>/<period>`` while the v1.0.2
+    tree nests as ``L1_v1.0.2/<period>/<date>``, so the path is rebuilt from
+    the date and period rather than by substring substitution.
+
+    More than one earlier version may be named, and then they are searched
+    in the order given.  DYMECS v1.2.0 needs that: it wants the noise
+    v1.1.0 measured, but on the four days where v1.1.0 itself borrowed from
+    v1.0.0 there is nothing in the v1.1.0 tree to find, and without the
+    second name those days would silently re-estimate and stop being
+    comparable with the rest.
+    """
+    mapping = NOISE_REUSE.get((campaign, str(data_version)))
+    if not mapping:
+        return []
+    here, there = mapping[0], mapping[1:]
+
+    parts = os.path.abspath(out_path).split(os.sep)
+    if here not in parts:
+        return []
+    i = len(parts) - 1 - parts[::-1].index(here)
+    tail = parts[i + 1:-1]
+
+    date = next((p for p in tail if len(p) == 8 and p.isdigit()), None)
+    if date is None:
+        return []
+    return [os.sep.join(parts[:i] + [name, date]) for name in there]
+
+
+def _read_noise_rows(path):
+    """Numeric data rows of a noise CSV, keyed by timestamp.
+
+    Rows whose values are all ``--`` are dropped.  Those are what the
+    estimator writes when it found no gates to measure, and feeding them
+    onwards only makes the subtraction give up later and more obscurely.
+    """
+    rows = {}
+    try:
+        with open(path) as handle:
+            for line in handle:
+                line = line.strip()
+                if not line or line.startswith('timestamp'):
+                    continue
+                fields = line.split(',')
+                if len(fields) < 7:
+                    continue
+                try:
+                    [float(v) for v in fields[1:7]]
+                except ValueError:
+                    continue
+                rows.setdefault(fields[0], line)
+    except OSError:
+        pass
+    return rows
+
+
+def build_day_noise_file(campaign, data_version, out_path, out_dir):
+    """Concatenate a whole day's noise measurements into one file.
+
+    A low-elevation PPI cannot measure its own noise: get_noise_levels_cfradial
+    takes its sample from gates above 14 km, and at 1.5 degrees elevation no
+    gate within range ever gets that high, so the per-scan estimate comes out
+    empty or all ``--``.  v1.0.0/v1.0.1 worked around this with a shared
+    ``ppi.noise.csv`` per directory.  Pooling the day instead lets
+    do_noise_subtraction_cfradial's existing time matching give each sweep the
+    nearest measurement in time, which for a PPI is a neighbouring RHI.
+
+    An RHI still gets its own row, because its own timestamp is in the pool
+    and is the nearest match to itself, so this does not disturb scans that
+    were already being reproduced exactly.
+
+    Returns the path written, or None if the day had no usable measurements.
+    """
+    cached = _DAY_NOISE_CACHE.get(out_dir)
+    if cached is not None:
+        return cached or None
+
+    old_days = [d for d in _old_day_dirs(campaign, data_version, out_path)
+                if os.path.isdir(d)]
+    if not old_days:
+        _DAY_NOISE_CACHE[out_dir] = ''
+        return None
+
+    # Most specific first: a per-scan file beats the shared PPI file, which
+    # beats a pre-existing aggregate.
+    #
+    # Both layouts have to be read.  WOEST puts the noise files one level
+    # down, in <date>/{iop,sop,other}; DYMECS puts them straight in <date>.
+    # Reading only the subdirectories finds nothing at all for DYMECS and
+    # then falls back to 'prev', which holds an older pass.
+    per_scan, shared, aggregate = {}, {}, {}
+    scratch = {'prev', 'keep', 'csv', 'old', 'orig', 'quicklooks'}
+    search_dirs = []
+    for old_day in old_days:
+        search_dirs.append(old_day)
+        for entry in sorted(os.listdir(old_day)):
+            entry_dir = os.path.join(old_day, entry)
+            if os.path.isdir(entry_dir) and entry.lower() not in scratch:
+                search_dirs.append(entry_dir)
+
+    for period_dir in search_dirs:
+        for name in sorted(os.listdir(period_dir)):
+            if not name.endswith('.csv'):
+                continue
+            path = os.path.join(period_dir, name)
+            if not os.path.isfile(path):
+                continue
+            if name.startswith('radar-camra_') and name.endswith('.noise.csv'):
+                target = per_scan
+            elif name == 'ppi.noise.csv':
+                target = shared
+            elif name == 'noise.csv':
+                target = aggregate
+            else:
+                continue
+            for stamp, row in _read_noise_rows(path).items():
+                target.setdefault(stamp, row)
+
+    merged = dict(aggregate)
+    merged.update(shared)
+    merged.update(per_scan)
+    if not merged:
+        _DAY_NOISE_CACHE[out_dir] = ''
+        return None
+
+    day_file = os.path.join(out_dir, 'noise.csv')
+    with open(day_file, 'w') as handle:
+        handle.write(NOISE_HEADER + '\n')
+        for stamp in sorted(merged):
+            handle.write(merged[stamp] + '\n')
+
+    print(f"Day noise table: {len(merged)} measurements from "
+          f"{', '.join(old_days)} -> {day_file}")
+    _DAY_NOISE_CACHE[out_dir] = day_file
+    return day_file
+
+
+def pool_noise_from_output(out_dir):
+    """Noise measured by scans already written to ``out_dir``, or None.
+
+    Last resort for a day with no earlier version to borrow from, where a
+    scan cannot measure its own noise.  That is a real case: a date never
+    processed before has no old tree, and a low-elevation PPI never reaches
+    the 14 km the estimator samples at, so it would otherwise go out with
+    its noise still in it.  RHIs are processed first and can measure
+    theirs, so by the time the PPIs run there is something to borrow.
+
+    Deliberately not cached: the directory fills up as the day proceeds, so
+    a later scan should see more than an earlier one did.
+    """
+    if not os.path.isdir(out_dir):
+        return None
+    rows = {}
+    for name in sorted(os.listdir(out_dir)):
+        if not name.endswith('.noise.csv'):
+            continue
+        rows.update(_read_noise_rows(os.path.join(out_dir, name)))
+    if not rows:
+        return None
+    pooled = os.path.join(out_dir, 'noise.csv')
+    with open(pooled, 'w') as handle:
+        handle.write(NOISE_HEADER + '\n')
+        for stamp in sorted(rows):
+            handle.write(rows[stamp] + '\n')
+    print(f"Pooled {len(rows)} noise measurements already written in "
+          f"{out_dir} -> {pooled}")
+    return pooled
+
+
+def get_hard_mask(campaign, data_version):
+    """Whether to apply v1.0.0/v1.0.1 SNR thresholding instead of QC flags."""
+    hard = HARD_MASK.get((campaign, str(data_version)), False)
+    print(f"Masking for {campaign} v{data_version}: "
+          f"{'v1.0.1 thresholding' if hard else 'QC flags, data unmasked'}")
+    return hard
+
+
+def get_angle_timing(campaign, data_version):
+    """Angle and ray-timing settings for one campaign and data version."""
+    timing = ANGLE_TIMING.get((campaign, str(data_version)), NO_ANGLE_TIMING)
+    print(f"Angle timing for {campaign} v{data_version}: {timing}")
+    return dict(timing)
+
+
+def ray_centre_times(tsec):
+    """Move end-of-ray timestamps back to the centre of each ray.
+
+    Mirrors what read_camra_raw does, for the merge path which rebuilds the
+    time coordinate from the raw files.
+    """
+    steps = np.diff(tsec)
+    ray_duration = np.insert(steps, 0, np.round(np.mean(steps), 3))
+    return tsec - 0.5*ray_duration
+
+
+def read_camra_raw(filename, duration_offset=0.0, duration_offset_ppi=0.0,
+                   time_at_ray_centre=False, angle_at_ray_centre=False,
+                   **kwargs):
     """
     Read a netCDF raw file from CAMRa.
 
@@ -70,13 +420,31 @@ def read_camra_raw(filename, **kwargs):
     ----------
     filename : str
         Name of raw netCDF file to read data from.
+    duration_offset, duration_offset_ppi : float
+        Lag in seconds between the instant the antenna position was read and
+        the end of the ray, for RHI and PPI scans respectively.  The angle
+        shift applied is ``(0.5*ray_duration + offset) * scan_rate``, so a
+        measured lag of +d seconds is cancelled by passing -d.  Defaults of
+        zero reproduce the pre-v1.0.2 behaviour.  See ANGLE_TIMING.
+    time_at_ray_centre : bool
+        If True, move the ray timestamps back by half a ray, from the end of
+        the dwell (the raw convention) to its centre, which is what CfRadial
+        requires.  Defaults to False, reproducing the pre-v1.0.2 behaviour.
+    angle_at_ray_centre : bool
+        If True, the raw angles are already at the centre of the dwell, so
+        the ``0.5*ray_duration`` term is dropped and the shift becomes just
+        ``offset * scan_rate``.  Set for DYMECS, whose acquisition differs
+        from every other campaign in this respect; see ANGLE_TIMING.  The
+        two cases cannot be told apart at a single dwell, which is why this
+        went unnoticed - only data spanning a range of ray durations
+        separates a fixed readout lag from half a dwell.
 
     Returns
     -------
     radar : Radar
         Radar object.
     """
-    
+
     # ---------------------------------------------------
     # The following are not required for a fixed platform
     # ---------------------------------------------------
@@ -329,20 +697,29 @@ def read_camra_raw(filename, **kwargs):
     print(f"Az = {azimuth['data'][:10]}")
     print(f"Az = {azimuth['data'][-10:]}")
 
-    # Assume angles are at the end of each ray.  
-
-    #duration_offset = -0.05; # used for woest
-    #duration_offset_ppi = -0.12; # used for woest
-    duration_offset = -0.0; # used for kasbex
-    duration_offset_ppi = -0.0; # used for kasbex
+    # The raw timestamp and the raw angle both refer to the end of the ray,
+    # so both are moved back by half a ray to the centre of the dwell, which
+    # is what CfRadial asks for.  duration_offset trims the angle shift by
+    # the lag between the instant the antenna position was read and the end
+    # of the ray; see ANGLE_TIMING and pointing_check.py.
+    #
+    # Except on DYMECS, where the raw angle is already at the dwell centre
+    # and only the small offset is left to apply.  The timestamp is handled
+    # separately below and is not affected by this.
+    angle_centring = 0.0 if angle_at_ray_centre else 0.5*ray_duration
+    print(f'Angle centring term = '
+          f'{"dropped (raw angles already ray-centred)" if angle_at_ray_centre else "0.5*ray_duration"}')
     if scan_name == 'rhi':
-        if elevation['data'][-1]>elevation['data'][0]:
-            elevation['data'] -= (0.5*ray_duration+duration_offset) * scan_rate ;
-        else:
-            elevation['data'] -= (0.5*ray_duration+duration_offset) * scan_rate ;
+        elevation['data'] -= (angle_centring+duration_offset) * scan_rate ;
     elif scan_name == 'ppi':
-        azimuth['data'] -= (0.5*ray_duration+duration_offset_ppi) * scan_rate ;
-   
+        azimuth['data'] -= (angle_centring+duration_offset_ppi) * scan_rate ;
+
+    if time_at_ray_centre:
+        time['data'] = time['data'] - 0.5*ray_duration ;
+        dtime = cftime.num2pydate(time['data'],time['units'])
+        metadata['time_coverage_start'] = datetime.datetime.strftime(dtime[0],'%Y-%m-%dT%H:%M:%SZ');
+        metadata['time_coverage_end'] = datetime.datetime.strftime(dtime[-1],'%Y-%m-%dT%H:%M:%SZ');
+
     print(f"Az new = {azimuth['data'][:10]}")
     print(f"Az new = {azimuth['data'][-10:]}")
 
@@ -685,8 +1062,10 @@ def multi_camra2cfrad(
     from pathlib import Path
     homepath = Path.home()
 
-    yaml_project_file = os.path.join(homepath,'amof_campaigns','{}_project.yml'.format(campaign))
-    yaml_instrument_file = os.path.join(homepath,'amof_instruments','amof_instruments.yml')
+    if yaml_project_file is None:
+        yaml_project_file = os.path.join(homepath, 'amof_campaigns', '{}_project.yml'.format(campaign))
+    if yaml_instrument_file is None:
+        yaml_instrument_file = os.path.join(homepath, 'amof_instruments', 'amof_instruments.yml')
 
     out_dir = output_dir
     files = sorted(rawfiles)
@@ -696,7 +1075,16 @@ def multi_camra2cfrad(
 
     print('Start to read raw file')
 
-    RadarDS = read_camra_raw(files[0]);
+    timing = get_angle_timing(campaign, data_version)
+
+    def _tsec(dtimes):
+        """Raw ray times in the common units, on the configured convention."""
+        seconds = cftime.date2num(dtimes, time_units)
+        if timing['time_at_ray_centre']:
+            seconds = ray_centre_times(seconds)
+        return seconds
+
+    RadarDS = read_camra_raw(files[0], **timing);
 
     print('Done reading raw file')
     # Read time and microsec directly from mmclx file
@@ -707,16 +1095,16 @@ def multi_camra2cfrad(
 
     dt_ref = dtsec[0].replace(hour=0,minute=0,second=0,microsecond=0);
     time_reference = dt_ref.strftime('%Y-%m-%dT%H:%M:%SZ');
-    time_units = f'seconds since {time_reference}'; 
+    time_units = f'seconds since {time_reference}';
 
-    tsec = cftime.date2num(dtsec,time_units);
+    tsec = _tsec(dtsec);
     print(time_units);
     
     print(RadarDS.latitude['data']);
     print("Merging all scans into one Volume")
     for i in range(1, len(files)):
 
-        newRadarDS = read_camra_raw(files[i])
+        newRadarDS = read_camra_raw(files[i], **timing)
         nc = nc4.Dataset(files[i])
         dtsec_new = cftime.num2pydate(nc['time'][:],nc['time'].units)
         nc.close();
@@ -725,20 +1113,20 @@ def multi_camra2cfrad(
             if np.max(newRadarDS.elevation['data'])-np.min(newRadarDS.elevation['data'])!=0:
                 print(f'sweep = {i}');
                 RadarDS = pyart.util.join_radar(RadarDS,newRadarDS);
-                tsec = np.append(tsec,cftime.date2num(dtsec_new,time_units));
+                tsec = np.append(tsec,_tsec(dtsec_new));
         #        RadarDS.scan_rate['data'] = np.append(RadarDS.scan_rate['data'],newRadarDS.scan_rate['data']);
         #        RadarDS.antenna_transition['data'] = np.append(RadarDS.antenna_transition['data'],newRadarDS.antenna_transition['data']);
         elif 'PPI' in scan_name or 'ppi' in scan_name or 'VAD' in scan_name or 'vad' in scan_name:
             if np.max(newRadarDS.azimuth['data'])-np.min(newRadarDS.azimuth['data'])!=0:
                 print(f'sweep = {i}');
                 RadarDS = pyart.util.join_radar(RadarDS,newRadarDS);
-                tsec = np.append(tsec,cftime.date2num(dtsec_new,time_units));
+                tsec = np.append(tsec,_tsec(dtsec_new));
 
         #        RadarDS.scan_rate['data'] = np.append(RadarDS.scan_rate['data'],newRadarDS.scan_rate['data']);
         #        RadarDS.antenna_transition['data'] = np.append(RadarDS.antenna_transition['data'],newRadarDS.antenna_transition['data']);
-        elif 'FIX' in scan_name or 'fix' in scan_name:        
+        elif 'FIX' in scan_name or 'fix' in scan_name:
             RadarDS = pyart.util.join_radar(RadarDS,newRadarDS);
-            tsec = np.append(tsec,cftime.date2num(dtsec_new,time_units));
+            tsec = np.append(tsec,_tsec(dtsec_new));
  
         
     RadarDS.time['units'] = time_units;
@@ -784,16 +1172,87 @@ def multi_camra2cfrad(
         if not os.path.exists(noisefile):
             print(f"Default noise file not found: {noisefile}")
             noisefile = None
-    
+
+    # Prefer the noise an earlier version already measured, pooled over the
+    # whole day.  Reusing it keeps the reprocessed data comparable with the
+    # published product gate for gate, skips an expensive estimation pass,
+    # and - because the subtraction matches each sweep to the nearest
+    # measurement in time - gives a scan that cannot measure its own noise
+    # the nearest one that could.
+    noise_from_product = False
+    if noisefile is None:
+        reused = build_day_noise_file(campaign, data_version, out_path, out_dir)
+        if reused is not None:
+            noisefile = reused
+            noise_from_product = True
+            print(f"Using day noise table: {noisefile}")
+
+    # Nothing to reuse: estimate from this volume and write the levels beside
+    # the output, which is how the WOEST v1.0.0/v1.0.1 products were made.
+    # Without this the volume keeps its noise and nothing is masked.
+    if noisefile is None and get_noise_mode(campaign, data_version) == "compute":
+        noise_from_product = True
+        noisefile = out_path.replace('.nc', '.noise.csv')
+        try:
+            df_noise = get_noise_levels_cfradial(RadarDS)
+        except Exception as e:
+            print(f"Could not estimate noise levels: {e}")
+            df_noise = None
+        usable = False
+        if df_noise is not None and not df_noise.empty:
+            df_noise.to_csv(noisefile, index=False)
+            # A volume that found no gates to measure still produces a row,
+            # with every value masked to '--'.  That is not an empty frame,
+            # so the test has to be for numbers and not merely for rows:
+            # otherwise the useless file is written, accepted, and only
+            # rejected deep inside the subtraction, by which point the
+            # chance to borrow from elsewhere has gone.
+            if _read_noise_rows(noisefile):
+                usable = True
+                print(f"Estimated noise levels -> {noisefile}")
+            else:
+                print(f"Noise estimate for this volume is all missing; "
+                      f"discarding {os.path.basename(noisefile)}")
+                try:
+                    os.remove(noisefile)
+                except OSError:
+                    pass
+
+        if not usable:
+            # Borrow from scans already written for the same day.  Low
+            # elevation PPIs need this: the estimator samples above 14 km
+            # and their beam never gets there.
+            noisefile = pool_noise_from_output(out_dir)
+            if noisefile is None:
+                print("Nothing to borrow either; skipping subtraction")
+
     # Apply noise processing if file exists
     if noisefile and os.path.exists(noisefile):
         try:
             print(f"Found noise file: {noisefile}")
-            df_noise = get_noise_levels_cfradial(RadarDS)
-            if not df_noise.empty:
-                df_noise.to_csv(noisefile.replace('.csv', '_calculated.csv'), index=False)
-            do_noise_subtraction_cfradial(RadarDS, noisefile)
-            print(f"Applied noise subtraction using: {noisefile}")
+            # Record what this volume's own noise would have been, as a check
+            # against the supplied file.  Skipped when the noise file came
+            # from the product itself: if we just estimated it from this
+            # volume the copy would be byte-identical, and if we reused an
+            # earlier version's file this would write the check *into that
+            # earlier version's directory*, which must not be touched.
+            if not noise_from_product:
+                df_noise = get_noise_levels_cfradial(RadarDS)
+                if not df_noise.empty:
+                    df_noise.to_csv(noisefile.replace('.csv', '_calculated.csv'),
+                                    index=False)
+            applied = do_noise_subtraction_cfradial(
+                RadarDS, noisefile,
+                hard_mask=get_hard_mask(campaign, data_version))
+            if applied:
+                print(f"Applied noise subtraction using: {noisefile}")
+            else:
+                # Do not claim success here: the subtraction bails out
+                # quietly on an empty or unusable noise file, and saying
+                # "Applied" regardless is how an unsubtracted PPI got
+                # through the first production run unnoticed.
+                print(f"NOISE SUBTRACTION NOT APPLIED for {out_path} "
+                      f"(noise file {noisefile})")
         except Exception as e:
             print(f"Error in noise processing: {e}")
     else:
@@ -1391,7 +1850,8 @@ def cfradial_add_instrument_parameters(rawfile,cfradfile,yaml_project_file,yaml_
     DSin = nc4.Dataset(rawfile,'r');
 
     print('Creating frequency dimension')
-    frequency = DS.createDimension("frequency", 1);
+    if "frequency" not in DS.dimensions:
+        frequency = DS.createDimension("frequency", 1)
 
     #varin = DSin['lambda'];
     #lightspeed = 299792458
@@ -1511,14 +1971,24 @@ def doubleclean(RadarDS):
 
 
 
-def do_noise_subtraction_cfradial(radar, noisefile):
+def do_noise_subtraction_cfradial(radar, noisefile, hard_mask=False):
     """
-    Perform noise subtraction on CF-Radial radar data and add SNR and QC fields.
+    Perform noise subtraction on CF-Radial radar data and add SNR fields.
     Uses time-matching to find closest noise measurements for each sweep.
-    
+
     Args:
         radar: PyART radar object
         noisefile: Path to noise CSV file
+        hard_mask: If True, reproduce the v1.0.0/v1.0.1 product exactly -
+            gates below the SNR thresholds are masked out of the data and no
+            QC flag fields are written, and the speckle filter is the
+            clean()+doubleclean() pair those releases used.  If False (the
+            default), the data are noise-corrected but left unmasked and the
+            QC_* flag fields are written instead.
+
+    The two behaviours are deliberately kept side by side: the archived
+    WOEST/PICASSO/CCREST-M releases are hard-masked, so a reprocessing that
+    is meant to differ from them only in timing has to mask the same way.
     """
     import pandas as pd
     from datetime import datetime
@@ -1527,7 +1997,7 @@ def do_noise_subtraction_cfradial(radar, noisefile):
     try:
         if not os.path.exists(noisefile):
             print(f"Noise file not found: {noisefile}. Skipping noise subtraction.")
-            return
+            return False
             
         print(f"Applying noise subtraction using: {noisefile}")
         
@@ -1536,7 +2006,7 @@ def do_noise_subtraction_cfradial(radar, noisefile):
         
         if df_noise.empty:
             print("Noise file is empty. Skipping noise subtraction.")
-            return
+            return False
         
         print(f"Noise file columns: {list(df_noise.columns)}")
         print(f"First few rows:\n{df_noise.head()}")
@@ -1550,7 +2020,7 @@ def do_noise_subtraction_cfradial(radar, noisefile):
             sd_hh_col, sd_vv_col, sd_xx_col = 'sdnoiseh', 'sdnoisev', 'sdnoisex'
         else:
             print(f"Error: Could not find noise columns in CSV file. Available columns: {list(df_noise.columns)}")
-            return
+            return False
         
         # Filter out non-numeric values and convert to numeric
         noise_cols = [hh_col, vv_col, xx_col, sd_hh_col, sd_vv_col, sd_xx_col]
@@ -1564,7 +2034,7 @@ def do_noise_subtraction_cfradial(radar, noisefile):
         
         if df_noise_clean.empty:
             print("No valid numeric noise data found after cleaning. Skipping noise subtraction.")
-            return
+            return False
         
         print(f"Using {len(df_noise_clean)} valid noise measurements out of {len(df_noise)} total")
         
@@ -1668,13 +2138,17 @@ def do_noise_subtraction_cfradial(radar, noisefile):
         radar.add_field('SNR_H', snrh_field, replace_existing=True)
         radar.add_field('SNR_V', snrv_field, replace_existing=True)
         radar.add_field('SNR_X', snrx_field, replace_existing=True)
-        radar.add_field('QC_DBZ_H', qc_dbz_h_field, replace_existing=True)
-        radar.add_field('QC_ZDR', qc_zdr_field, replace_existing=True)
-        radar.add_field('QC_LDR', qc_ldr_field, replace_existing=True)
-        
-        for field_name, qc_field in qc_fields.items():
-            radar.add_field(f'QC_{field_name}', qc_field, replace_existing=True)
-        
+
+        # The hard-masked product carries no QC flags: the thresholds have
+        # already been applied to the data itself, as in v1.0.0/v1.0.1.
+        if not hard_mask:
+            radar.add_field('QC_DBZ_H', qc_dbz_h_field, replace_existing=True)
+            radar.add_field('QC_ZDR', qc_zdr_field, replace_existing=True)
+            radar.add_field('QC_LDR', qc_ldr_field, replace_existing=True)
+
+            for field_name, qc_field in qc_fields.items():
+                radar.add_field(f'QC_{field_name}', qc_field, replace_existing=True)
+
         nsweeps = radar.nsweeps
         
         # Process each sweep individually with time matching (following camra_utils_old approach)
@@ -1773,40 +2247,79 @@ def do_noise_subtraction_cfradial(radar, noisefile):
             Zv_corrected = 10. * ma.log10(linZv_corrected)
             Zx_corrected = 10. * ma.log10(linZx_corrected)
 
-            # Update radar fields (noise-corrected but not quality-masked)
-            radar.fields['DBZ_H']['data'][sweep_slice] = Zh_corrected
-            radar.fields['ZDR']['data'][sweep_slice] = Zh_corrected - Zv_corrected
-            radar.fields['LDR']['data'][sweep_slice] = Zx_corrected - Zh_corrected
+            # The SNR tests are needed either way: as a hard mask on the data
+            # in the v1.0.0/v1.0.1 product, or as QC flag bits in the newer
+            # one.  Compute them once, here, so the two cannot drift apart.
+            low_snr_h = signalpowerh < SNR_threshold_HH * sdnoiseh
+            low_snr_v = signalpowerv < SNR_threshold_VV * sdnoisev
+            low_snr_x = signalpowerx < SNR_threshold_X * sdnoisex
+
+            if hard_mask:
+                # Threshold the reflectivities before forming the ratios, so
+                # ZDR and LDR inherit both contributing masks - exactly as
+                # v1.0.0/v1.0.1 did.
+                Zh_masked = ma.masked_where(low_snr_h, Zh_corrected)
+                Zv_masked = ma.masked_where(low_snr_v, Zv_corrected)
+                Zx_masked = ma.masked_where(low_snr_x, Zx_corrected)
+                radar.fields['DBZ_H']['data'][sweep_slice] = Zh_masked
+                radar.fields['ZDR']['data'][sweep_slice] = Zh_masked - Zv_masked
+                radar.fields['LDR']['data'][sweep_slice] = Zx_masked - Zh_masked
+            else:
+                # Update radar fields (noise-corrected but not quality-masked)
+                radar.fields['DBZ_H']['data'][sweep_slice] = Zh_corrected
+                radar.fields['ZDR']['data'][sweep_slice] = Zh_corrected - Zv_corrected
+                radar.fields['LDR']['data'][sweep_slice] = Zx_corrected - Zh_corrected
 
             # Store SNR values
             radar.fields['SNR_H']['data'][sweep_slice] = 10.0 * ma.log10(ma.masked_where(SNRperpulseH <= 0, SNRperpulseH))
             radar.fields['SNR_V']['data'][sweep_slice] = 10.0 * ma.log10(ma.masked_where(SNRperpulseV <= 0, SNRperpulseV))
             radar.fields['SNR_X']['data'][sweep_slice] = 10.0 * ma.log10(ma.masked_where(SNRperpulseX <= 0, SNRperpulseX))
 
+            if hard_mask:
+                # Threshold the remaining moments the way v1.0.0/v1.0.1 did.
+                # Velocities and the polarimetric phase/correlation need both
+                # polarisations; spectrum width is cut on the noise level
+                # itself rather than its standard deviation.
+                for name, bad in (('VEL_H', low_snr_h), ('VEL_V', low_snr_v)):
+                    if name in radar.fields:
+                        radar.fields[name]['data'][sweep_slice] = ma.masked_where(
+                            bad, radar.fields[name]['data'][sweep_slice])
+
+                for name in ('VEL_HV', 'CXC', 'PHIDP'):
+                    if name in radar.fields:
+                        val = radar.fields[name]['data'][sweep_slice]
+                        val = ma.masked_where(low_snr_h, val)
+                        radar.fields[name]['data'][sweep_slice] = ma.masked_where(
+                            low_snr_v, val)
+
+                if 'SPW_HV' in radar.fields:
+                    radar.fields['SPW_HV']['data'][sweep_slice] = ma.masked_where(
+                        signalpowerh < SNR_threshold_SPW_v101 * noiseh,
+                        radar.fields['SPW_HV']['data'][sweep_slice])
+
+                continue
+
             # ============================================
             # SET QC FLAGS instead of masking data
             # ============================================
-            
+
             # Create QC flag arrays for this sweep
             qc_dbz_h = np.zeros(Zh_corrected.shape, dtype=np.int8)
             qc_zdr = np.zeros(Zh_corrected.shape, dtype=np.int8)
             qc_ldr = np.zeros(Zh_corrected.shape, dtype=np.int8)
-            
+
             # Flag 1: Low SNR H-pol
-            low_snr_h = signalpowerh < SNR_threshold_HH * sdnoiseh
             qc_dbz_h[low_snr_h] += 1
             qc_zdr[low_snr_h] += 1
             qc_ldr[low_snr_h] += 1
-            
+
             # Flag 2: Low SNR V-pol
-            low_snr_v = signalpowerv < SNR_threshold_VV * sdnoisev
             qc_dbz_h[low_snr_v] += 2
             qc_zdr[low_snr_v] += 2
-            
+
             # Flag 16: Low SNR X-pol (for LDR)
-            low_snr_x = signalpowerx < SNR_threshold_X * sdnoisex
             qc_ldr[low_snr_x] += 16
-            
+
             # Flag 4: Low correlation (if CXC field exists)
             if 'CXC' in radar.fields:
                 cxc_data = radar.fields['CXC']['data'][sweep_slice]
@@ -1853,15 +2366,25 @@ def do_noise_subtraction_cfradial(radar, noisefile):
                 qc_spw[low_snr_h] += 1
                 radar.fields['QC_SPW_HV']['data'][sweep_slice] = qc_spw
 
-        # Apply only the basic cleaning functions (not doubleclean which masks more data)
         clean(radar)
-        
-        print("Noise subtraction with QC flags completed successfully")
-        
+        if hard_mask:
+            # v1.0.0/v1.0.1 followed clean() with doubleclean().  It is a
+            # large effect, not a detail: on a typical WOEST RHI it takes the
+            # surviving gates from ~63k down to ~31k, and leaving it out is
+            # most of why an unmasked reprocessing looks nothing like the
+            # archived product.
+            doubleclean(radar)
+            print("Noise subtraction with v1.0.1 thresholding completed successfully")
+        else:
+            print("Noise subtraction with QC flags completed successfully")
+        return True
+
+
     except Exception as e:
         print(f"Error in noise subtraction: {e}")
         import traceback
         traceback.print_exc()
+        return False
 
 def get_noise_levels_cfradial(RadarDS):
     """
@@ -2209,10 +2732,23 @@ def cfradial_add_ncas_metadata(cfradfile, yaml_project_file, yaml_instrument_fil
     DS.time_coverage_start = time_coverage_start
     DS.time_coverage_end = time_coverage_end
 
+    # Close DS before calling cfradial_get_bbox to avoid simultaneous write/read
+    # on the same HDF5 file, which can cause resource contention errors.
+    DS.close()
+
     print('getting bbox')
-    bbox_str = cfradial_get_bbox(outfile)
-    print(bbox_str)
-    DS.geospatial_bounds = bbox_str
+    try:
+        bbox_str = cfradial_get_bbox(outfile)
+        print(bbox_str)
+    except Exception as e:
+        print(f"Warning: Could not compute bounding box: {e}")
+        bbox_str = ""
+
+    # Reopen for the remaining metadata
+    DS = nc4.Dataset(outfile, 'r+')
+
+    if bbox_str:
+        DS.geospatial_bounds = bbox_str
 
     if "vpt" in DS.scan_name or "VPT" in DS.scan_name or "vertical_pointing" in DS.scan_name:
         DS.featureType = 'timeSeriesProfile'

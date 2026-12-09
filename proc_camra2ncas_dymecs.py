@@ -34,7 +34,8 @@ homepath = Path.home()
 
 
 try:
-    opts, args = getopt.getopt(sys.argv[1:], "d:i:o:", ["date=","inpath=","outpath="])
+    opts, args = getopt.getopt(sys.argv[1:], "d:i:o:v:",
+                               ["date=","inpath=","outpath=","version="])
 except getopt.GetoptError as err:
         # print help information and exit:
         print(err) # will print something like "option -a not recognized
@@ -46,7 +47,9 @@ tracking_tag = 'CRF_85';
 
 campaign = 'dymecs';
 
-data_version = "1.0.0"
+data_version = "1.2.0"
+inpath = None
+outpath = None
 
 # Get the directory where this script is located
 script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -62,6 +65,8 @@ for o, a in opts:
         inpath = a;
     elif o == "-o":
         outpath = a;
+    elif o == "-v":
+        data_version = a;
     else:
         assert False, "unhandled option"
 
@@ -69,14 +74,18 @@ for o, a in opts:
 camrapath = '/gws/pw/j07/ncas_obs_vol2/cao/raw_data/ncas-radar-camra-1';
 ncas_radar_vol1_path = '/gws/nopw/j04/ncas_radar_vol1';
 amof_proc_path = '/gws/pw/j07/ncas_obs_vol2/cao/processing/ncas-radar-camra-1'
-inpath = os.path.join(camrapath,'data','campaign','dymecs','raw',datestr);
+if inpath is None:
+    inpath = os.path.join(camrapath,'data','campaign','dymecs','raw',datestr);
 
-#outpath = os.path.join(ncas_radar_vol1_path,'cjw','projects',campaign,'camra','L1b',datestr);
-outpath = os.path.join(amof_proc_path,campaign,'L1',datestr);
+# v1.1.0 onwards goes to its own tree so it cannot be confused with, or
+# overwrite, the published v1.0.0 product.  The date is NOT appended here:
+# process_camra_dymecs_day_step1 adds it, and passing it twice would bury
+# the output in L1_v1.1.0/<date>/<date>/.
+if outpath is None:
+    l1dir = 'L1' if data_version == '1.0.0' else f'L1_v{data_version}'
+    outpath = os.path.join(amof_proc_path,campaign,l1dir);
 
-
-if not os.path.isdir(outpath): 
-    os.makedirs(outpath);
+os.makedirs(outpath, exist_ok=True);
 
 
 campaign_processing.process_camra_dymecs_day_step1(
