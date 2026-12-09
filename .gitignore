@@ -1,0 +1,35 @@
+# Editor and OS leftovers
+*~
+\#*\#
+.\#*
+*.swp
+.DS_Store
+
+# Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+
+# Editor/tool config
+.codegpt
+.vscode/
+
+# Run artefacts
+slurm_logs/
+pointing_out/
+
+# Generated listings and plots.  These are outputs of scripts in this
+# repository, regenerable from the data, and there are enough of them to
+# bury everything else in `git status`.  Deliberately specific rather than
+# a blanket *.txt / *.png, so that input lists such as the campaign date
+# files stay visible and committable.
+*_woest_azims*.txt
+*_camra_azlist.txt
+noise_comparison*.png
+cf_radial_*_summary.csv
+comparison_results.csv
+
+# Radar data never belongs in the repository
+*.nc
+*.nc.gz
+*.noise.csv
