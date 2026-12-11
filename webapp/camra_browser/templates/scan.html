@@ -1,0 +1,557 @@
+{% extends "base.html" %}
+{% from "_macros.html" import scan_chip, level_chip, period_chip, crumbs %}
+{% block title %}{{ scan.time_fmt }} {{ scan.scan_type|upper }} &mdash; CAMRa{% endblock %}
+
+{% block breadcrumbs %}
+<div class="crumbs">
+  <a href="{{ url_for('home') }}">Campaigns</a><span>/</span>
+  <a href="{{ url_for('campaign_view', campaign=campaign) }}">{{ overview.label }}</a><span>/</span>
+  <a href="{{ url_for('day_view', campaign=campaign, date=scan.date) }}">{{ scan.date|fmtdate }}</a><span>/</span>
+  <span id="crumb-time">{{ scan.time_fmt }}</span>
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1 id="scan-heading">{{ scan.date|fmtdate }} {{ scan.time_fmt }}Z</h1>
+  <div class="sub">
+    {{ scan_chip(scan.scan_type) }} {{ level_chip(scan.level) }} {{ period_chip(scan.period) }}
+    {% if scan.region %}<span class="chip">{{ scan.region }}</span>{% endif %}
+    {% if scan.superseded %}<span class="chip chip-warn">superseded copy</span>{% endif %}
+  </div>
+</div>
+
+{% if not exists %}
+  <div class="notice warn">
+    The indexed file is no longer on disk. Re-run <code class="mono">build_index.py</code>.
+  </div>
+{% endif %}
+
+<div class="grid cols-2" style="grid-template-columns:minmax(0,2fr) minmax(280px,1fr)">
+
+  <div>
+    <div class="card">
+      <h3 style="margin-top:0">Rendered from NetCDF</h3>
+
+      {# Controls apply live via time-slider.js. The surrounding form is kept
+         so the page still works, by full reload, without JavaScript. #}
+      <form method="get" id="render-controls"
+            action="{{ url_for('scan_view', file_id=scan.id) }}">
+        {% if file_fields %}
+          <div class="field-picker">
+            {% for name in file_fields %}
+              <label title="{{ field_styles.get(name, {}).get('label', name) }}">
+                <input type="checkbox" name="field" value="{{ name }}"
+                       {{ 'checked' if name in selected_fields }}>{{ name }}
+              </label>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="muted">Field list unknown &mdash; deep-scan this campaign, or the
+             file could not be opened.</p>
+        {% endif %}
+
+        <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
+          {% if sweeps.n_sweeps == 1 %}
+            {# One sweep: nothing to step through, so just a disabled-looking
+               number box. The multi-sweep slider lives in the navigator
+               below, next to the time slider, so the two axes read as one
+               control rather than as two identical bars in different places. #}
+            <div class="field" style="width:110px">
+              <label for="sweep">Sweep</label>
+              <input id="sweep" type="number" name="sweep" value="{{ sweep }}"
+                     min="0" max="0" title="This file holds a single sweep">
+            </div>
+          {% endif %}
+          <div class="field" style="width:140px">
+            <label for="qc">QC threshold</label>
+            <input id="qc" type="number" name="qc" value="{{ qc }}" min="-1" max="20"
+                   title="Gates with QC_<field> above this are masked; -1 disables filtering">
+          </div>
+          {# Scan geometry, or the rays as they were collected. The
+             whole-file choice ignores the sweep selection, so it is named
+             for that rather than left to be discovered. #}
+          <div class="field" style="width:210px">
+            <label for="view">Plot</label>
+            <select id="view" name="view"
+                    title="Draw the sweep in its own geometry, or plot time against range along the beam">
+              {# "Ray" is reachable from the selector as well as by
+                 clicking, so that a URL carrying a ray can be returned to
+                 after switching away from it. Chosen here with no ray
+                 picked, the render says so rather than guessing one. #}
+              {% for value, text in [('scan', 'Scan geometry'),
+                                     ('trange', 'Time–range (this sweep)'),
+                                     ('trange-file', 'Time–range (whole file)'),
+                                     ('ray', 'Single ray (line plot)')] %}
+                <option value="{{ value }}" {{ 'selected' if view == value }}>{{ text }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          {# A strip under the panels tracing where the antenna pointed.
+             Off by default: it costs figure height, and most of the time
+             the scan type already says what it would show. #}
+          <div class="field" style="width:auto">
+            <label for="angles">Antenna</label>
+            <label class="checkbox-field"
+                   title="Add a strip below the panels plotting azimuth and elevation against time">
+              <input id="angles" type="checkbox" name="angles" value="1"
+                     {{ 'checked' if angles }}>Angles vs time
+            </label>
+          </div>
+          {# Rays are drawn in the order the dish collected them, which is
+             a faithful record of the sweep but makes the picture depend on
+             the direction it was travelling: at CAMRa's ray spacing the
+             cells are narrower than a pixel, whichever is drawn second owns
+             the boundary, and about 21% of the pixels change when the
+             direction reverses. Ticking this sorts them by angle instead,
+             so two opposed sweeps become comparable. Same data, same
+             geometry, same angles either way. #}
+          <div class="field" id="angleorder-field" style="width:auto">
+            <label for="angleorder">Rays</label>
+            <label class="checkbox-field"
+                   title="Draw rays sorted by angle rather than in the order collected, so the picture does not depend on which way the dish was travelling">
+              <input id="angleorder" type="checkbox" name="angleorder" value="1"
+                     {{ 'checked' if angle_order }}>Angle order
+            </label>
+          </div>
+          {# An RHI is drawn stretched by default - tens of kilometres of
+             range against ten or so of height - which exaggerates every
+             slope in it. Ticking this gives the true geometry, at the cost
+             of a long shallow panel. A PPI is already drawn with equal
+             axes, always, because it is a map, so the control is offered
+             only where it changes something. #}
+          {% if scan.scan_type in ('rhi', 'srhi', 'manual') %}
+            <div class="field" id="equalaxes-field" style="width:auto">
+              <label for="equalaxes">Aspect</label>
+              <label class="checkbox-field"
+                     title="Draw height and range at the same scale, so slopes in an RHI are the slopes they really are. PPIs are always drawn this way.">
+                <input id="equalaxes" type="checkbox" name="equalaxes" value="1"
+                       {{ 'checked' if equal_axes }}>Equal axes
+              </label>
+            </div>
+          {% endif %}
+          {# PPI panels only - an RHI's axes are range against height, where a
+             coast means nothing - so the control is hidden on a plain RHI. A
+             mixed "manual" volume keeps it, because some of its sweeps are
+             PPIs. Hidden entirely where the map data is not installed, rather
+             than offered and silently doing nothing. #}
+          {% if basemap_available and scan.scan_type not in ('rhi', 'srhi') %}
+            {# Hidden by time-slider.js in a time-range view, where the axes
+               are not a map; left in the markup so switching back brings it
+               straight back without a reload. #}
+            <div class="field" id="map-field" style="width:150px"
+                 {{ 'hidden' if view != 'scan' }}>
+              <label for="map">Base map</label>
+              <select id="map" name="map"
+                      title="Draw the coastline on PPI panels, projected onto the same kilometre grid as the data">
+                {% for value, text in [('off', 'None'),
+                                       ('coast', 'Coastline'),
+                                       ('land', 'Land and sea')] %}
+                  <option value="{{ value }}" {{ 'selected' if basemap == value }}>{{ text }}</option>
+                {% endfor %}
+              </select>
+            </div>
+          {% endif %}
+          <noscript><button class="btn btn-primary" type="submit">Render</button></noscript>
+        </div>
+      </form>
+
+      {% if exists and selected_fields %}
+        {% set qs = [] %}
+        {% for f in selected_fields %}{% set _ = qs.append('field=' ~ f) %}{% endfor %}
+        {% set _ = qs.append('sweep=' ~ sweep) %}
+        {% set _ = qs.append('qc=' ~ qc) %}
+        {# The base map is dropped in a time-range view rather than carried
+           and ignored, so the URL names only what the figure was drawn
+           with - and matches the one time-slider.js builds for it. #}
+        {% if basemap != 'off' and view == 'scan' %}{% set _ = qs.append('map=' ~ basemap) %}{% endif %}
+        {% if view != 'scan' %}{% set _ = qs.append('view=' ~ view) %}{% endif %}
+        {% if angles %}{% set _ = qs.append('angles=1') %}{% endif %}
+        {# Both carried, so that a reloaded or shared URL draws what its
+           ticked boxes say it draws. Without them the first image comes
+           back from the server unticked while the controls above it read
+           as ticked, and only a later change event puts the two back in
+           step. Dropped in a time-range view, where the server ignores
+           them, so the URL names only what the figure was drawn with. #}
+        {% if angle_order and view == 'scan' %}{% set _ = qs.append('angleorder=1') %}{% endif %}
+        {% if equal_axes and view == 'scan' %}{% set _ = qs.append('equalaxes=1') %}{% endif %}
+        {# The clicked point, so a reloaded or shared ray URL draws the
+           same ray rather than coming back with nothing selected. #}
+        {# The interval selected on the angle strip, carried for the same
+           reason: a reloaded or shared link should draw the rays it says
+           it draws. #}
+        {% if ray_from is not none and ray_to is not none %}
+          {% set _ = qs.append('rayfrom=' ~ ray_from) %}
+          {% set _ = qs.append('rayto=' ~ ray_to) %}
+        {% endif %}
+        {% if view == 'ray' and ray_angle is not none %}
+          {% set _ = qs.append('rayangle=' ~ ray_angle) %}
+        {% endif %}
+        {% if view == 'ray' and ray_x is not none and ray_y is not none %}
+          {% set _ = qs.append('rayx=' ~ ray_x) %}
+          {% set _ = qs.append('rayy=' ~ ray_y) %}
+        {% endif %}
+        {# The angle this sweep points at, so the first server-rendered
+           image is selected the same way every later one is. It resolves
+           back to this same sweep, so the figure is identical either way -
+           what it buys is that the no-JS page and the live page agree on
+           what "this sweep" means. #}
+        {% if sweeps.angles and sweeps.angles|length > sweep %}
+          {% set _ = qs.append('lock=' ~ sweeps.angles[sweep]) %}
+          {% if sweeps.axes and sweeps.axes|length > sweep %}
+            {% set _ = qs.append('lockaxis=' ~ sweeps.axes[sweep]) %}
+          {% endif %}
+        {% endif %}
+        {% if zoom %}
+          {# Only the bounds the window actually carries: a ray plot's is
+             range-only, and an absent key must not go out as "ymin=". #}
+          {% for k in ['xmin', 'xmax', 'ymin', 'ymax'] if zoom.get(k) is not none %}
+            {% set _ = qs.append(k ~ '=' ~ zoom[k]) %}
+          {% endfor %}
+        {% endif %}
+        {% set render_query = qs|join('&') %}
+
+        {# A file can be browsed along two axes - sweeps within the volume,
+           and time across the series - and either may be the only one there
+           is. They sit in one panel, each row named on the left, because two
+           identical bars with no labels in different parts of the page read
+           as the same slider drawn twice. #}
+        {% set has_time = series.count > 1 and series.position >= 0 %}
+        {% if has_time or sweeps.n_sweeps > 1 %}
+        <div class="navigator">
+
+          {% if sweeps.n_sweeps > 1 %}
+            {# Single-quoted: tojson does not escape double quotes, so the
+               mode list would terminate a double-quoted attribute early --
+               which is exactly how the modes silently went missing. #}
+            <div class="nav-row sweep-picker" id="sweep-picker"
+                 data-angles='{{ sweeps.angles|tojson }}'
+                 data-axes='{{ sweeps.axes|tojson }}'
+                 data-modes='{{ sweeps.modes|tojson }}'>
+              <label class="nav-axis" for="sweep">Sweep</label>
+              <div class="sweep-row">
+                <button type="button" class="btn btn-sm sweep-step"
+                        data-step="-1" title="Previous sweep">&larr;</button>
+                {# Sweeps in a CCREST-M RHI volume are repeats at one azimuth,
+                   so playing through them animates the scan in time just as
+                   the time row does for a series. Those files are a
+                   one-frame series, so this is the only Play they get. #}
+                <button type="button" class="btn btn-sm btn-play"
+                        id="sweep-play"
+                        title="Play through the sweeps in this volume (space)">
+                  <span class="play-label" id="sweep-play-label">&#9654; Play</span>
+                </button>
+                <button type="button" class="btn btn-sm sweep-step"
+                        data-step="1" title="Next sweep">&rarr;</button>
+                {# form=: the input sits outside #render-controls now, and
+                   this keeps it in that form's submission for the no-JS
+                   fallback. #}
+                <input id="sweep" type="range" name="sweep" value="{{ sweep }}"
+                       form="render-controls"
+                       min="0" max="{{ sweeps.n_sweeps - 1 }}" step="1"
+                       aria-label="Sweep within this volume">
+                {# Same two-line shape as the time row's readout, so the two
+                   axes read as a matched pair: count on top, what that
+                   position actually is underneath. #}
+                <span class="slider-readout mono" id="sweep-readout">
+                  <strong class="sweep-index">{{ sweep + 1 }} / {{ sweeps.n_sweeps }}</strong>
+                  <span class="faint sweep-detail">
+                    {%- if sweeps.angles and sweep < sweeps.angles|length -%}
+                      {{ sweeps.axes[sweep] if sweep < sweeps.axes|length else '' }}
+                      {{ sweeps.angles[sweep] }}&deg;
+                    {%- endif -%}
+                    {%- if sweeps.modes and sweep < sweeps.modes|length and sweeps.modes[sweep] %}
+                      &middot; {{ sweeps.modes[sweep] }}
+                    {%- endif -%}
+                  </span>
+                </span>
+              </div>
+            </div>
+          {% endif %}
+
+          {% if has_time %}
+          <div class="nav-row time-slider" id="time-slider"
+               data-frames='{{ series.frames|tojson }}'
+               data-position="{{ series.position }}">
+            <label class="nav-axis">Time</label>
+            <div class="slider-head">
+              <button type="button" class="btn btn-sm btn-step" data-step="-1"
+                      title="Previous scan (left arrow)">&larr;</button>
+              <button type="button" class="btn btn-sm btn-play"
+                      title="Play through the day (space)">
+                <span class="play-label">&#9654; Play</span>
+              </button>
+              <button type="button" class="btn btn-sm btn-step" data-step="1"
+                      title="Next scan (right arrow)">&rarr;</button>
+              {# Ray playback, for the single-ray view only: sweeps through
+                 the rays of the sweep now drawn, a fixed angular step at a
+                 time, while the Play button to its left steps scans at a
+                 fixed angle. Hidden by time-slider.js outside that view. #}
+              <button type="button" class="btn btn-sm btn-play" id="ray-play"
+                      hidden
+                      title="Step through the rays of this sweep, 0.25&deg; at a time">
+                <span class="play-label" id="ray-play-label">&#9654; Rays</span>
+              </button>
+              <input type="range" class="slider" min="0" max="{{ series.count - 1 }}"
+                     value="{{ series.position }}" step="1"
+                     aria-label="Scan time within this series">
+              <span class="slider-readout mono">
+                <strong class="frame-time">{{ scan.time_fmt }}</strong>
+                <span class="faint frame-index">{{ series.position + 1 }} / {{ series.count }}</span>
+              </span>
+            </div>
+          </div>
+          {% endif %}
+
+          <div class="nav-meta faint">
+            <span id="nav-series-note">
+              {% if has_time %}
+                Stepping through {{ series.count }} {{ scan.scan_type|upper }} scans at
+                level {{ scan.level }}{% if scan.period %} ({{ scan.period|upper }}){% endif %}
+                on {{ scan.date|fmtdate }}{% if sweeps.n_sweeps > 1 %}, each holding
+                {{ sweeps.n_sweeps }} sweeps{% endif %}.
+              {% else %}
+                A single scan on {{ scan.date|fmtdate }}, holding
+                {{ sweeps.n_sweeps }} sweeps.
+              {% endif %}
+            </span>
+            {# One delay and one loop setting for both rows. Only one axis
+               can play at a time - they share a single render lane - so two
+               of each would be chrome for a choice that cannot be
+               exercised, and side by side they made the panel look like it
+               held the same control twice. #}
+            <span class="nav-play-opts">
+              <label class="loop-label"
+                     title="When playback reaches the end, start again from the beginning">
+                <input type="checkbox" id="nav-loop"> Loop
+              </label>
+              <label class="speed-label">Delay
+                <select class="speed" id="nav-speed">
+                  <option value="0">as fast as they load</option>
+                  <option value="250">0.25 s</option>
+                  <option value="500" selected>0.5 s</option>
+                  <option value="1000">1 s</option>
+                  <option value="2000">2 s</option>
+                </select>
+              </label>
+            </span>
+          </div>
+        </div>
+        {% endif %}
+
+        <div class="render-pane" id="render-pane" style="margin-top:14px"
+             data-scan-id="{{ scan.id }}"
+             data-scan-time="{{ scan.time_fmt }}"
+             data-query="{{ render_query }}"
+             data-field-order="{{ field_order|join(',') }}"
+             data-zoom="{{ zoom|tojson if zoom else '' }}"
+             data-render-base="{{ url_for('render_view', file_id=0)|replace('/0.png', '') }}"
+             data-scan-base="{{ url_for('scan_view', file_id=0)|replace('/0', '') }}">
+          <div class="render-frame">
+            <img id="render-img"
+                 src="{{ url_for('render_view', file_id=scan.id) }}?{{ render_query }}"
+                 alt="Rendered {{ selected_fields|join(', ') }} for sweep {{ sweep }}">
+            <div class="zoom-box" id="zoom-box" hidden></div>
+            <div class="render-spinner" hidden>rendering…</div>
+          </div>
+          <div class="render-foot">
+            <span class="faint" id="zoom-hint">
+              Drag a box on any panel to zoom; the figure is re-rendered at full
+              data resolution. Double-click to zoom back out. Click a point to
+              plot that ray on its own. With the antenna strip shown, drag
+              along it to draw only the rays from that interval.
+            </span>
+            <button type="button" class="btn btn-sm" id="zoom-reset"
+                    {{ '' if zoom else 'hidden' }}>Reset zoom</button>
+            <button type="button" class="btn btn-sm" id="ray-reset"
+                    {{ '' if (ray_from is not none and ray_to is not none)
+                       else 'hidden' }}>All rays</button>
+          </div>
+
+          {# Pre-rendering is not only for stepping through a series: a single
+             scan too large to render here is exactly the case that needs the
+             cluster, so the control lives with the figure rather than inside
+             the slider, which is absent when there is only one frame. #}
+          <div class="prerender-controls">
+            <button type="button" class="btn btn-sm" id="prerender-btn"
+                    title="{% if series.count > 1 %}Render every sweep of every frame of this series now, so playback, scrubbing and the sweep slider are all smooth{% else %}Render every sweep of this scan on the batch cluster, which has far more memory than this server{% endif %}">
+              {{ 'Pre-render series' if series.count > 1 else 'Pre-render this scan' }}
+            </button>
+            {# A job covers every sweep, so on a volume it is far bigger than
+               the frame count suggests. Deliberately not a multiplied total:
+               frames in one series need not hold the same number of sweeps
+               (this file has 18 where the one before it has 9), and finding
+               the real total means a header read per frame, which belongs in
+               the submit and not in every page load. The progress bar shows
+               the exact count once the job is queued. #}
+            {% if sweeps.n_sweeps > 1 %}
+              <span class="faint">
+                every sweep &mdash; {{ sweeps.n_sweeps }} in this volume
+                {%- if series.count > 1 %}, &times; {{ series.count }} frames{% endif %}
+              </span>
+            {% endif %}
+            {% if too_large %}
+              <span class="faint">
+                Too large to render here &mdash; pre-render it instead.
+              </span>
+            {% endif %}
+            {% if series.count > 1 %}
+              {# Exports exactly the frames the time slider would play,
+                 including any angle filter, at the settings on screen. #}
+              <button type="button" class="btn btn-sm" id="export-btn"
+                      title="Encode the frames the time slider plays, at the current fields, sweep, QC and zoom, as an MP4">
+                Export MP4
+              </button>
+              <label class="speed-label" for="export-fps">fps
+                <select class="speed" id="export-fps">
+                  <option value="2">2</option>
+                  <option value="4" selected>4</option>
+                  <option value="8">8</option>
+                  <option value="12">12</option>
+                  <option value="24">24</option>
+                </select>
+              </label>
+            {% endif %}
+          </div>
+          <div class="prerender" id="prerender-bar" hidden>
+            <div class="prerender-track"><div class="prerender-fill" id="prerender-fill"></div></div>
+            <div class="prerender-text faint" id="prerender-text"></div>
+          </div>
+          <div class="prerender" id="export-bar" hidden>
+            <div class="prerender-track"><div class="prerender-fill" id="export-fill"></div></div>
+            <div class="prerender-text faint" id="export-text"></div>
+          </div>
+
+          <div class="faint" style="font-size:12px;margin-top:6px">
+            First render of a file takes a second or two; afterwards it is cached,
+            so a second pass through the series plays back quickly.
+          </div>
+        </div>
+      {% endif %}
+    </div>
+
+    <div id="quicklook-section" {{ '' if quicklooks else 'hidden' }}>
+      <h2>Stored quicklooks
+        <span class="faint" style="font-weight:400">(<span id="quicklook-count">{{ quicklooks|length }}</span>)</span>
+      </h2>
+      <div class="gallery" id="quicklook-gallery">
+        {% for image in quicklooks %}
+        <a class="thumb" href="{{ url_for('image_view', file_id=image.id) }}" target="_blank">
+          <img loading="lazy" src="{{ url_for('image_view', file_id=image.id) }}"
+               alt="Stored quicklook{% if image.angle is not none %} at {{ image.angle_kind }} {{ image.angle }} degrees{% endif %}">
+          <div class="cap">
+            {%- if image.angle is not none %}{{ image.angle_kind }}{{ image.angle }}&deg;{% endif %}
+            {%- if image.sweep is not none %} sweep {{ image.sweep }}{% endif %}
+            {%- if image.qc_threshold is not none %} &middot; qc{{ image.qc_threshold }}{% endif %}
+            {%- if image.layout %} &middot; {{ image.layout }}{% endif %}
+          </div>
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div class="card">
+      <h3 style="margin-top:0">File</h3>
+      <dl class="kv" id="file-panel">
+        <dt>Name</dt><dd data-f="name">{{ scan.path.split('/')[-1] }}</dd>
+        <dt>Path</dt><dd class="faint" data-f="path">{{ scan.path }}</dd>
+        <dt>Size</dt><dd data-f="size_fmt">{{ scan.size_fmt }}</dd>
+        <dt data-row="version" {{ 'hidden' if not scan.version }}>Version</dt>
+        <dd data-f="version" data-prefix="v" {{ 'hidden' if not scan.version }}>v{{ scan.version }}</dd>
+        <dt data-row="file_level" {{ 'hidden' if not (scan.file_level and scan.file_level != scan.level) }}>Filename level</dt>
+        <dd data-f="file_level" {{ 'hidden' if not (scan.file_level and scan.file_level != scan.level) }}>{{ scan.file_level }}</dd>
+        <dt data-row="scan_variant" {{ 'hidden' if not scan.scan_variant }}>Variant</dt>
+        <dd data-f="scan_variant" {{ 'hidden' if not scan.scan_variant }}>{{ scan.scan_variant }}</dd>
+        <dt data-row="variant" {{ 'hidden' if not scan.variant }}>Subdir</dt>
+        <dd data-f="variant" {{ 'hidden' if not scan.variant }}>{{ scan.variant }}</dd>
+      </dl>
+      <div class="btn-row">
+        <a class="btn" id="download-link"
+           href="{{ url_for('download_view', file_id=scan.id) }}">Download NetCDF</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0">Geometry</h3>
+      <div id="geometry-panel">
+        {% if scan.n_sweeps is none %}
+          {# The sweep count comes from the header, so it is known even when
+             the rest of the geometry needs a deep scan. #}
+          <dl class="kv"><dt>Sweeps</dt><dd>{{ sweeps.n_sweeps }}</dd></dl>
+          {% if sweeps.n_sweeps > 1 and sweeps.angles %}
+            <p class="faint" style="font-size:12.5px;margin:6px 0 0">
+              Fixed angles:
+              {{ sweeps.angles[:12]|join(', ') }}{% if sweeps.angles|length > 12 %}, …{% endif %}
+            </p>
+          {% endif %}
+          <p class="muted" style="font-size:13.5px;margin-top:8px">
+            Ray and gate counts need a deep scan. Run
+            <code class="mono">build_index.py --deep --campaign {{ campaign }}</code>.
+          </p>
+        {% else %}
+        <dl class="kv">
+          <dt>Sweeps</dt><dd>{{ scan.n_sweeps }}</dd>
+          <dt>Rays</dt><dd>{{ scan.n_rays }}</dd>
+          <dt>Gates</dt><dd>{{ scan.n_gates }}</dd>
+          {% if scan.range_max_km %}<dt>Max range</dt><dd>{{ scan.range_max_km|round(1) }} km</dd>{% endif %}
+          {% if scan.duration_s %}<dt>Duration</dt><dd>{{ scan.duration_s|round(1) }} s</dd>{% endif %}
+          {% if scan.fixed_angle_list %}
+            <dt>Fixed angles</dt><dd>{{ scan.fixed_angle_list|join(', ') }}</dd>
+          {% endif %}
+          {% if scan.azimuth_min is not none %}
+            <dt>Azimuth</dt><dd>{{ scan.azimuth_min|round(2) }} to {{ scan.azimuth_max|round(2) }}&deg;</dd>
+          {% endif %}
+          {% if scan.elevation_min is not none %}
+            <dt>Elevation</dt><dd>{{ scan.elevation_min|round(2) }} to {{ scan.elevation_max|round(2) }}&deg;</dd>
+          {% endif %}
+          {% if scan.time_start %}<dt>Start</dt><dd>{{ scan.time_start }}</dd>{% endif %}
+          {% if scan.time_end %}<dt>End</dt><dd>{{ scan.time_end }}</dd>{% endif %}
+        </dl>
+        {% if scan.detail_error %}
+          <div class="notice warn" style="font-size:12.5px">{{ scan.detail_error }}</div>
+        {% endif %}
+        {% endif %}
+      </div>
+    </div>
+
+    {% if file_fields %}
+    <div class="card">
+      <h3 style="margin-top:0">Fields ({{ file_fields|length }})</h3>
+      <div style="display:flex;flex-wrap:wrap;gap:5px">
+        {% for name in file_fields %}
+          <span class="chip" title="{{ field_styles.get(name, {}).get('label', '') }}">{{ name }}</span>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="card">
+      <h3 style="margin-top:0">Series</h3>
+      {% if series.count > 1 %}
+        <p class="muted" style="font-size:13.5px;margin:0">
+          This scan is <span id="series-line">{{ series.position + 1 }} of {{ series.count }}</span>
+          {{ scan.scan_type|upper }} scans at level {{ scan.level }} on
+          {{ scan.date|fmtdate }}. Use the time slider above, the arrow keys,
+          or space to play.
+        </p>
+      {% else %}
+        <p class="muted" style="font-size:13.5px;margin:0">
+          The only {{ scan.scan_type|upper }} scan at level {{ scan.level }} on
+          this day.
+        </p>
+      {% endif %}
+      <div class="btn-row">
+        <a class="btn" href="{{ url_for('day_view', campaign=campaign, date=scan.date) }}">
+          All scans this day
+        </a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='time-slider.js') }}" defer></script>
+{% endblock %}

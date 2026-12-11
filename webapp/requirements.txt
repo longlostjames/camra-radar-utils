@@ -1,0 +1,12 @@
+# Runtime requirements for the CAMRa data browser.
+# These are all present in the cao_3_11 conda environment.
+flask>=3.0
+pyyaml>=6.0
+numpy>=1.24
+netCDF4>=1.6
+matplotlib>=3.7
+arm-pyart>=1.18
+cmweather>=0.3
+
+# Optional: a production WSGI server for shared deployment.
+# gunicorn>=21.0

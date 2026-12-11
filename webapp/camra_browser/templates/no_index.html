@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Index missing &mdash; CAMRa{% endblock %}
+{% block content %}
+<div class="empty-state">
+  <h2>No index yet</h2>
+  <p class="muted">The browser needs an index of the processed data tree before it can show anything.</p>
+  <p>Build it with:</p>
+  <p><code class="mono">cd webapp &amp;&amp; python build_index.py</code></p>
+  <dl class="kv" style="justify-content:center;max-width:620px;margin:20px auto;text-align:left">
+    <dt>Expected index</dt><dd>{{ db_path }}</dd>
+    <dt>Data root</dt><dd>{{ data_root }}</dd>
+  </dl>
+</div>
+{% endblock %}

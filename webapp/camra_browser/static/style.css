@@ -1,0 +1,581 @@
+/* CAMRa data browser.
+   Colours are the validated reference data-viz palette, used verbatim:
+   sequential blue ramp (100-700) for the calendar magnitude encoding, and the
+   fixed categorical slot order for scan-type identity. Dark mode is a selected
+   set of steps for the dark surface, not an automatic inversion. */
+
+:root {
+  color-scheme: light;
+
+  --surface-0: #f6f7f9;
+  --surface-1: #ffffff;
+  --surface-2: #eef0f3;
+  --border:    #d9dde3;
+  --border-strong: #b9c0c9;
+
+  --text-primary:   #191919;
+  --text-secondary: #666666;
+  --text-faint:     #8b9199;
+
+  --accent:       #257de0;
+  --accent-text:  #1757ac;
+
+  /* Sequential blue ramp - magnitude */
+  --seq-100: #cce3fd;
+  --seq-200: #9dc8f7;
+  --seq-300: #6aabf1;
+  --seq-400: #338ced;
+  --seq-500: #2370cd;
+  --seq-600: #1757ac;
+  --seq-700: #0e3d7e;
+
+  /* Categorical slots - identity (scan types) */
+  --cat-1: #257de0;  /* blue    */
+  --cat-2: #f47230;  /* orange  */
+  --cat-3: #00b894;  /* aqua    */
+  --cat-4: #f2a600;  /* yellow  */
+  --cat-5: #ee7fac;  /* magenta */
+  --cat-6: #008a17;  /* green   */
+  --cat-7: #6a4ce2;  /* violet  */
+  --cat-8: #ec4647;  /* red     */
+
+  /* Ink for text sitting on the sequential ramp. The ramp runs light->dark in
+     light mode and dark->light in dark mode, so these swap between themes. */
+  --ink-on-seq-low:  #191919;   /* on steps 100-300 */
+  --ink-on-seq-high: #ffffff;   /* on steps 400-700 */
+
+  --plot-backing: #ffffff;      /* behind rendered figures */
+
+  --warn: #b35309;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .1);
+  --radius: 8px;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+}
+
+/* Dark mode is a selected set of steps for the dark surface, not an
+   inversion of the light one. The values are declared twice: the media query
+   covers the OS setting, and the [data-theme="dark"] scope covers the in-app
+   toggle. The :not([data-theme="light"]) guard lets an explicit light choice
+   win over OS dark. */
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --surface-0: #121212;
+    --surface-1: #191919;
+    --surface-2: #232323;
+    --border:    #343434;
+    --border-strong: #4a4a4a;
+
+    --text-primary:   #efefef;
+    --text-secondary: #9c9c9c;
+    --text-faint:     #777777;
+
+    --accent:      #338ced;
+    --accent-text: #84b9f3;
+
+    --seq-100: #0e3d7e;
+    --seq-200: #1757ac;
+    --seq-300: #2370cd;
+    --seq-400: #338ced;
+    --seq-500: #519ced;
+    --seq-600: #84b9f3;
+    --seq-700: #b6d5f8;
+
+    --cat-1: #338ced;
+    --cat-2: #e76624;
+    --cat-3: #00a888;
+    --cat-4: #d28e05;
+    --cat-5: #e24d8b;
+    --cat-6: #0aac23;
+    --cat-7: #9887ef;
+    --cat-8: #eb6263;
+
+    --ink-on-seq-low:  #efefef;
+    --ink-on-seq-high: #121212;
+    --plot-backing: #191919;
+
+    --warn: #e8912f;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4);
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-0: #121212;
+  --surface-1: #191919;
+  --surface-2: #232323;
+  --border:    #343434;
+  --border-strong: #4a4a4a;
+
+  --text-primary:   #efefef;
+  --text-secondary: #9c9c9c;
+  --text-faint:     #777777;
+
+  --accent:      #338ced;
+  --accent-text: #84b9f3;
+
+  --seq-100: #0e3d7e;
+  --seq-200: #1757ac;
+  --seq-300: #2370cd;
+  --seq-400: #338ced;
+  --seq-500: #519ced;
+  --seq-600: #84b9f3;
+  --seq-700: #b6d5f8;
+
+  --cat-1: #338ced;
+  --cat-2: #e76624;
+  --cat-3: #00a888;
+  --cat-4: #d28e05;
+  --cat-5: #e24d8b;
+  --cat-6: #0aac23;
+  --cat-7: #9887ef;
+  --cat-8: #eb6263;
+
+  --ink-on-seq-low:  #efefef;
+  --ink-on-seq-high: #121212;
+  --plot-backing: #191919;
+
+  --warn: #e8912f;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .4);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+        Helvetica, Arial, sans-serif;
+  background: var(--surface-0);
+  color: var(--text-primary);
+}
+
+a { color: var(--accent-text); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+main { max-width: 1400px; margin: 0 auto; padding: 24px 20px 64px; }
+
+/* ---------------------------------------------------------------- topbar */
+.topbar {
+  display: flex; align-items: center; gap: 24px;
+  padding: 0 20px; height: 56px;
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; z-index: 20;
+}
+.brand { display: flex; align-items: baseline; gap: 8px; color: var(--text-primary); }
+.brand:hover { text-decoration: none; }
+.brand-mark { font-weight: 700; letter-spacing: .04em; font-size: 17px; }
+.brand-sub { color: var(--text-secondary); font-size: 13px; }
+/* Which holding is on show. Sits before the campaign nav because it scopes
+   it: the campaigns listed are the ones this source holds. */
+.source-pick { display: flex; align-items: center; gap: 7px; }
+.source-pick label {
+  font-size: 11px; font-weight: 600; letter-spacing: .07em;
+  text-transform: uppercase; color: var(--text-secondary);
+}
+.source-pick select {
+  padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: 6px;
+  font-family: inherit; font-size: 13.5px;
+  background: var(--surface-1); color: var(--text-primary); cursor: pointer;
+}
+.source-note { color: var(--text-secondary); font-size: 13px; }
+
+.campaign-nav { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
+.campaign-nav a {
+  padding: 5px 11px; border-radius: 6px; font-size: 13.5px; font-weight: 500;
+  color: var(--text-secondary);
+}
+.campaign-nav a:hover { background: var(--surface-2); text-decoration: none; }
+.campaign-nav a.active { background: var(--accent); color: #fff; }
+.search-link {
+  padding: 5px 12px; border: 1px solid var(--border-strong);
+  border-radius: 6px; font-size: 13.5px;
+}
+.theme-toggle {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 11px; border: 1px solid var(--border-strong);
+  border-radius: 6px; font-size: 13.5px; font-family: inherit;
+  background: var(--surface-1); color: var(--text-secondary); cursor: pointer;
+}
+.theme-toggle:hover { background: var(--surface-2); color: var(--text-primary); }
+.theme-icon { font-size: 14px; line-height: 1; }
+
+/* ----------------------------------------------------------- breadcrumbs */
+.crumbs {
+  max-width: 1400px; margin: 0 auto; padding: 14px 20px 0;
+  font-size: 13px; color: var(--text-secondary);
+}
+.crumbs a { color: var(--text-secondary); }
+.crumbs span { margin: 0 6px; color: var(--text-faint); }
+
+/* --------------------------------------------------------------- headings */
+.page-head { margin-bottom: 20px; }
+.page-head h1 { margin: 0 0 4px; font-size: 24px; letter-spacing: -.01em; }
+.page-head .sub { color: var(--text-secondary); font-size: 14.5px; }
+h2 { font-size: 17px; margin: 28px 0 12px; }
+h3 { font-size: 14.5px; margin: 20px 0 8px; color: var(--text-secondary);
+     text-transform: uppercase; letter-spacing: .05em; }
+
+/* ------------------------------------------------------------------ cards */
+.card {
+  background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow);
+}
+.card + .card { margin-top: 14px; }
+.grid { display: grid; gap: 14px; }
+.grid.cols-2 { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+.grid.cols-3 { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+
+/* -------------------------------------------------------------- stat tiles */
+.stats { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0; }
+.stat {
+  background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 11px 15px; min-width: 112px;
+}
+.stat .value { font-size: 21px; font-weight: 650; line-height: 1.15;
+               font-variant-numeric: tabular-nums; }
+.stat .label { font-size: 11.5px; color: var(--text-secondary);
+               text-transform: uppercase; letter-spacing: .05em; margin-top: 2px; }
+
+/* ----------------------------------------------------------- campaign list */
+.campaign-card { display: block; color: inherit; }
+.campaign-card:hover { text-decoration: none; border-color: var(--accent); }
+.campaign-card h2 { margin: 0 0 2px; font-size: 19px; }
+.campaign-card .expansion { color: var(--text-secondary); font-size: 13.5px;
+                            margin-bottom: 10px; }
+.campaign-card .meta { font-size: 12.5px; color: var(--text-faint); }
+
+/* ------------------------------------------------------------------ chips */
+.chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 550;
+  background: var(--surface-2); color: var(--text-primary);
+  border: 1px solid var(--border);
+}
+.chip .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+/* Scan-type identity: colour plus the always-present text label. */
+.dot-ppi  { background: var(--cat-1); }
+.dot-rhi  { background: var(--cat-2); }
+.dot-vpt  { background: var(--cat-3); }
+.dot-fix  { background: var(--cat-4); }
+.dot-man  { background: var(--cat-5); }
+.dot-srhi { background: var(--cat-6); }
+.dot-cal  { background: var(--cat-7); }
+.dot-other{ background: var(--text-faint); }
+
+.chip-period { background: transparent; border-style: dashed; }
+.chip-level  { font-family: var(--mono); text-transform: uppercase; }
+.chip-warn   { color: var(--warn); border-color: var(--warn); background: transparent; }
+
+/* --------------------------------------------------------------- calendar */
+.calendar-wrap { display: flex; flex-wrap: wrap; gap: 18px; }
+.month { background: var(--surface-1); border: 1px solid var(--border);
+         border-radius: var(--radius); padding: 12px; }
+.month h4 { margin: 0 0 8px; font-size: 13px; font-weight: 600;
+            color: var(--text-secondary); }
+table.cal { border-collapse: separate; border-spacing: 3px; }
+table.cal th { font-size: 10.5px; font-weight: 500; color: var(--text-faint);
+               padding-bottom: 2px; width: 34px; }
+table.cal td { padding: 0; }
+.cal-cell {
+  width: 34px; height: 30px; border-radius: 5px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 12px; font-variant-numeric: tabular-nums;
+  border: 1px solid transparent; position: relative;
+}
+.cal-cell.empty { color: var(--text-faint); opacity: .45; }
+.cal-cell.nodata { background: var(--surface-2); color: var(--text-faint); }
+.cal-cell.has-data { font-weight: 600; }
+.cal-cell.has-data:hover { outline: 2px solid var(--text-primary);
+                           outline-offset: 1px; text-decoration: none; }
+.cal-cell.q1 { background: var(--seq-100); color: var(--ink-on-seq-low); }
+.cal-cell.q2 { background: var(--seq-200); color: var(--ink-on-seq-low); }
+.cal-cell.q3 { background: var(--seq-300); color: var(--ink-on-seq-low); }
+.cal-cell.q4 { background: var(--seq-400); color: var(--ink-on-seq-high); }
+.cal-cell.q5 { background: var(--seq-500); color: var(--ink-on-seq-high); }
+.cal-cell.q6 { background: var(--seq-700); color: var(--ink-on-seq-high); }
+
+.cal-legend { display: flex; align-items: center; gap: 6px; font-size: 12px;
+              color: var(--text-secondary); margin-top: 12px; }
+.cal-legend .swatch { width: 22px; height: 14px; border-radius: 3px;
+                      border: 1px solid var(--border); }
+
+/* --------------------------------------------------------------- timeline */
+.timeline {
+  position: relative; height: 54px; margin: 10px 0 4px;
+  background: var(--surface-2); border-radius: 6px; border: 1px solid var(--border);
+}
+.timeline .tick { position: absolute; top: 0; bottom: 0; width: 1px;
+                  background: var(--border-strong); opacity: .7; }
+.timeline .tick span { position: absolute; top: 100%; left: 2px;
+                       font-size: 10.5px; color: var(--text-faint); }
+.timeline .ev {
+  position: absolute; top: 9px; height: 22px; min-width: 3px; border-radius: 3px;
+  border: 1px solid rgba(0,0,0,.12);
+}
+.timeline .ev:hover { outline: 2px solid var(--text-primary); outline-offset: 1px; }
+.ev-ppi { background: var(--cat-1); }
+.ev-rhi { background: var(--cat-2); }
+.ev-vpt { background: var(--cat-3); }
+.ev-fix { background: var(--cat-4); }
+.ev-man { background: var(--cat-5); }
+.ev-srhi{ background: var(--cat-6); }
+.ev-other { background: var(--text-faint); }
+.timeline-axis { height: 16px; }
+
+/* ----------------------------------------------------------------- tables */
+table.data { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+/* Sticky offsets here are relative to the enclosing `overflow:auto` card,
+   not the viewport, so the header sticks to the card's own top edge. */
+table.data th {
+  text-align: left; font-size: 11.5px; text-transform: uppercase;
+  letter-spacing: .04em; color: var(--text-secondary); font-weight: 600;
+  padding: 7px 10px; border-bottom: 1px solid var(--border-strong);
+  position: sticky; top: 0; background: var(--surface-1); z-index: 1;
+}
+table.data td { padding: 7px 10px; border-bottom: 1px solid var(--border); }
+table.data tr:hover td { background: var(--surface-2); }
+table.data td.num { text-align: right; font-variant-numeric: tabular-nums;
+                    font-family: var(--mono); font-size: 12.5px; }
+table.data .mono { font-family: var(--mono); font-size: 12.5px; }
+
+/* ------------------------------------------------------------------ forms */
+.filters { display: grid; gap: 12px;
+           grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.field label { display: block; font-size: 11.5px; font-weight: 600;
+               color: var(--text-secondary); text-transform: uppercase;
+               letter-spacing: .04em; margin-bottom: 4px; }
+.field input, .field select {
+  width: 100%; padding: 6px 9px; font-size: 13.5px; font-family: inherit;
+  border: 1px solid var(--border-strong); border-radius: 6px;
+  background: var(--surface-1); color: var(--text-primary);
+}
+.field input:focus, .field select:focus {
+  outline: 2px solid var(--accent); outline-offset: -1px; border-color: var(--accent);
+}
+/* A checkbox inside a .field: its wording sits beside the box in ordinary
+   sentence case, rather than being styled as another uppercase heading the
+   way .field label would otherwise make it. */
+.field .checkbox-field {
+  display: flex; align-items: center; gap: 7px; margin: 0;
+  text-transform: none; letter-spacing: 0; font-weight: 500;
+  font-size: 13.5px; color: var(--text-primary); white-space: nowrap;
+  padding: 7px 0; cursor: pointer;
+}
+.field .checkbox-field input { width: auto; padding: 0; }
+.btn {
+  display: inline-block; padding: 7px 15px; border-radius: 6px; font-size: 13.5px;
+  font-weight: 550; border: 1px solid var(--border-strong); cursor: pointer;
+  background: var(--surface-1); color: var(--text-primary); font-family: inherit;
+}
+.btn:hover { background: var(--surface-2); text-decoration: none; }
+/* .btn sets display, which would otherwise override the [hidden] default. */
+.btn[hidden] { display: none; }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn-primary:hover { background: var(--accent-text); }
+.btn-row { display: flex; gap: 8px; align-items: center; margin-top: 14px;
+           flex-wrap: wrap; }
+
+/* --------------------------------------------------------------- gallery */
+.gallery { display: grid; gap: 12px;
+           grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.thumb { background: var(--surface-1); border: 1px solid var(--border);
+         border-radius: var(--radius); overflow: hidden; display: block;
+         color: inherit; }
+.thumb:hover { border-color: var(--accent); text-decoration: none; }
+.thumb img { width: 100%; display: block; background: #fff; }
+.thumb .cap { padding: 7px 9px; font-size: 12px; color: var(--text-secondary);
+              font-family: var(--mono); word-break: break-all; }
+
+/* ------------------------------------------------------------ scan detail */
+.render-pane { text-align: center; }
+.render-pane img { max-width: 100%; height: auto; border-radius: 6px;
+                   background: var(--plot-backing);
+                   border: 1px solid var(--border); }
+
+/* ------------------------------------------------------------- navigator */
+/* One panel holding both browsing axes - sweeps within the volume, time
+   across the series - as named rows. They were previously two unlabelled
+   bars in different parts of the page, which read as one slider drawn
+   twice. The name on the left of each row is what tells them apart, so it
+   is a fixed width and the two rows line up under it. */
+.navigator {
+  margin-top: 14px; padding: 11px 13px; border-radius: var(--radius);
+  background: var(--surface-2); border: 1px solid var(--border);
+}
+.nav-row { display: flex; align-items: center; gap: 10px; }
+.nav-row + .nav-row { margin-top: 9px; padding-top: 9px;
+                      border-top: 1px solid var(--border); }
+.nav-axis {
+  flex: 0 0 52px; font-size: 11.5px; font-weight: 600; letter-spacing: .04em;
+  text-transform: uppercase; color: var(--text-secondary);
+}
+.nav-row > .slider-head, .nav-row > .sweep-row { flex: 1; min-width: 0; }
+.nav-meta {
+  margin-top: 9px; font-size: 12.5px; display: flex; flex-wrap: wrap;
+  gap: 10px; align-items: center; justify-content: space-between;
+}
+
+/* Both rows wrap at any width, not only on a phone: this panel sits in a
+   column beside the file details, so it is narrow on an ordinary desktop
+   too, and the range input is the part that should give way. */
+.slider-head, .sweep-row { flex-wrap: wrap; }
+.slider-head .slider, .sweep-row input[type="range"] { flex: 1 1 130px; }
+
+.slider-head { display: flex; align-items: center; gap: 9px; }
+.slider-head .btn { padding: 5px 11px; line-height: 1.2; }
+.btn-step { font-size: 15px; }
+.btn-play { min-width: 92px; }
+
+.time-slider .slider {
+  flex: 1; min-width: 120px; accent-color: var(--accent);
+  height: 22px; cursor: pointer; margin: 0;
+}
+.slider-head .btn-sm { padding: 3px 10px; font-size: 12px; }
+.slider-head .btn-play { min-width: 78px; }
+.slider-readout {
+  display: flex; flex-direction: column; align-items: flex-end;
+  line-height: 1.25; min-width: 94px;
+}
+.slider-readout .frame-time { font-size: 14px;
+                              font-variant-numeric: tabular-nums; }
+.slider-readout .frame-index { font-size: 11.5px;
+                               font-variant-numeric: tabular-nums; }
+
+/* The time axis follows an angle, and this frame has not got it: the
+   sweep shown is the nearest fallback, which must not pass for the real
+   thing in an animation. */
+.sweep-unmatched { color: var(--warn, #b4690e); font-style: italic; }
+
+.speed-label { display: inline-flex; align-items: center; gap: 6px; }
+/* Loop and Delay are one group: both say how playback behaves, and keeping
+   them together stops Loop drifting to the far side of the panel when the
+   row wraps. */
+.nav-play-opts {
+  display: inline-flex; align-items: center; gap: 12px; flex-wrap: wrap;
+}
+.loop-label {
+  display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+  user-select: none;
+}
+.loop-label input { accent-color: var(--accent); cursor: pointer; margin: 0; }
+.nav-meta select {
+  padding: 3px 7px; font-size: 12.5px; font-family: inherit;
+  border: 1px solid var(--border-strong); border-radius: 5px;
+  background: var(--surface-1); color: var(--text-primary);
+}
+
+.prerender { margin-top: 9px; }
+.prerender-track {
+  height: 6px; border-radius: 999px; overflow: hidden;
+  background: var(--border);
+}
+.prerender-fill {
+  height: 100%; width: 0; background: var(--accent);
+  transition: width .3s ease;
+}
+.prerender-fill.is-done { background: var(--cat-6); }
+.prerender-fill.is-stopped { background: var(--warn); }
+.prerender-text { font-size: 12px; margin-top: 5px; }
+
+.render-frame { position: relative; display: inline-block; max-width: 100%; }
+.render-frame.is-loading img { opacity: .45; transition: opacity .12s; }
+.render-spinner {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+  padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 550;
+  background: var(--surface-1); border: 1px solid var(--border-strong);
+  color: var(--text-secondary); box-shadow: var(--shadow);
+}
+
+/* --------------------------------------------------------- drag to zoom */
+/* The crosshair is the only affordance telling the reader the figure can be
+   dragged on, so it is on the image itself rather than the surrounding card. */
+.render-frame img { cursor: crosshair; touch-action: none; }
+.zoom-box {
+  position: absolute; pointer-events: none; z-index: 2;
+  border: 1px solid var(--accent); border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: 0 0 0 1px var(--surface-1);
+}
+.render-foot {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap; margin-top: 8px; font-size: 12px;
+  text-align: left;
+}
+.btn-sm { padding: 3px 10px; font-size: 12px; line-height: 1.3; }
+/* ------------------------------------------------- multi-sweep volumes */
+.sweep-row { display: flex; align-items: center; gap: 9px; }
+.sweep-row input[type="range"] {
+  accent-color: var(--accent);
+  height: 22px; cursor: pointer; margin: 0;
+}
+.sweep-step { padding: 2px 9px; font-size: 13px; line-height: 1.2; }
+.sweep-row .btn-play { min-width: 78px; font-size: 12px; }
+/* Wide enough for the longest detail line -- "az 265.61° ·
+   vertical_pointing" -- so the row does not reflow while scrubbing. */
+#sweep-readout { min-width: 148px; }
+#sweep-readout .sweep-index { font-size: 13px;
+                              font-variant-numeric: tabular-nums; }
+#sweep-readout .sweep-detail { font-size: 11.5px;
+                               font-variant-numeric: tabular-nums; }
+
+.prerender-controls {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin-top: 8px; font-size: 12px; text-align: left;
+}
+
+@media (max-width: 640px) {
+  /* The axis name goes above its row rather than squeezing it. */
+  .nav-row { flex-wrap: wrap; }
+  .nav-axis { flex-basis: 100%; }
+}
+.field-picker { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.field-picker label {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px;
+  border: 1px solid var(--border-strong); border-radius: 999px; font-size: 12.5px;
+  cursor: pointer; background: var(--surface-1);
+}
+.field-picker input { margin: 0; }
+.field-picker label:has(input:checked) {
+  background: var(--accent); border-color: var(--accent); color: #fff;
+}
+
+dl.kv { display: grid; grid-template-columns: max-content 1fr; gap: 5px 16px;
+        margin: 0; font-size: 13.5px; }
+dl.kv dt { color: var(--text-secondary); }
+dl.kv dd { margin: 0; font-family: var(--mono); font-size: 12.5px;
+           word-break: break-all; }
+/* Percentage lists have long labels and short values: give the label the
+   flexible column so the value never wraps mid-number. */
+dl.kv-pct { grid-template-columns: 1fr max-content; }
+dl.kv-pct dt { word-break: normal; }
+dl.kv-pct dd { white-space: nowrap; word-break: normal; }
+
+.nav-pair { display: flex; justify-content: space-between; gap: 10px;
+            margin-top: 14px; }
+
+/* ------------------------------------------------------------- utilities */
+.muted { color: var(--text-secondary); }
+.faint { color: var(--text-faint); }
+.mono { font-family: var(--mono); }
+.empty-state { text-align: center; padding: 48px 20px; color: var(--text-secondary); }
+.empty-state h2 { margin-top: 0; }
+.notice { padding: 11px 14px; border-radius: 6px; font-size: 13.5px;
+          border: 1px solid var(--border-strong); background: var(--surface-2);
+          margin: 12px 0; }
+.notice.warn { border-color: var(--warn); color: var(--warn); }
+.prose { max-width: 70ch; }
+.prose p { margin: 0 0 10px; }
+.pager { display: flex; gap: 8px; align-items: center; margin-top: 16px;
+         font-size: 13.5px; }
+
+footer {
+  max-width: 1400px; margin: 0 auto; padding: 18px 20px 30px;
+  display: flex; justify-content: space-between; font-size: 12.5px;
+  color: var(--text-faint); border-top: 1px solid var(--border);
+}
+
+@media (max-width: 640px) {
+  .topbar { height: auto; flex-wrap: wrap; padding: 10px 14px; gap: 10px; }
+  table.data th { position: static; }
+}

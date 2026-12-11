@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}CAMRa data browser{% endblock %}</title>
+<script>
+/* Apply the saved theme before first paint, otherwise a dark-mode user sees
+   a white flash on every navigation. Kept inline and tiny for that reason. */
+(function () {
+  try {
+    var saved = localStorage.getItem("camra-theme");
+    if (saved === "dark" || saved === "light") {
+      document.documentElement.setAttribute("data-theme", saved);
+    }
+  } catch (e) { /* private browsing: fall back to the OS setting */ }
+})();
+</script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="{{ url_for('home') }}">
+    <span class="brand-mark">CAMRa</span>
+    <span class="brand-sub">data browser</span>
+  </a>
+  {#- The three holdings are not copies of one another, so this picks which
+      data is on show rather than where it is fetched from. Switching returns
+      to the front page because a campaign or day in one holding need not
+      exist in the next. -#}
+  <form class="source-pick" method="get" action="{{ url_for('home', source=None) }}">
+    <label for="source-select">Source</label>
+    <select id="source-select" name="source" title="{{ source_info.note }}">
+      {% for key, info in sources.items() %}
+        <option value="{{ key }}" {{ 'selected' if key == source }}>
+          {{ info.label }}</option>
+      {% endfor %}
+    </select>
+    <noscript><button type="submit">Go</button></noscript>
+  </form>
+  <nav class="campaign-nav">
+    {% for key in campaigns %}
+      <a href="{{ url_for('campaign_view', campaign=key) }}"
+         class="{{ 'active' if campaign is defined and campaign == key }}"
+         title="{{ overviews[key].expansion or overviews[key].label }}"
+         >{{ overviews[key].label }}</a>
+    {% endfor %}
+  </nav>
+  <a class="search-link" href="{{ url_for('search_view') }}">Search</a>
+  <button type="button" id="theme-toggle" class="theme-toggle"
+          title="Switch between light and dark" aria-label="Switch colour theme">
+    <span class="theme-icon" aria-hidden="true"></span>
+    <span class="theme-text"></span>
+  </button>
+</header>
+
+{% block breadcrumbs %}{% endblock %}
+
+<main>
+{% block content %}{% endblock %}
+</main>
+
+<footer>
+  <span>Chilbolton Advanced Meteorological Radar &mdash; processed data browser</span>
+  <span class="muted">{{ now.strftime('%Y-%m-%d %H:%M') }}</span>
+</footer>
+<script src="{{ url_for('static', filename='theme.js') }}" defer></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

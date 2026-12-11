@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% from "_macros.html" import scan_chip, level_chip, period_chip, stat, crumbs %}
+{% block title %}{{ overview.label }} {{ date|fmtdate }} &mdash; CAMRa{% endblock %}
+
+{% block breadcrumbs %}
+{{ crumbs([('Campaigns', url_for('home')),
+           (overview.label, url_for('campaign_view', campaign=campaign)),
+           (date|fmtdate, None)]) }}
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>{{ date|fmtdate }}</h1>
+  <div class="sub">{{ overview.label }} &mdash; {{ scans|length }} scan{{ '' if scans|length == 1 else 's' }}</div>
+</div>
+
+<div class="btn-row" style="margin-top:0">
+  {% if prev_day %}
+    <a class="btn" href="{{ url_for('day_view', campaign=campaign, date=prev_day, level=level, variant=variant) }}">&larr; {{ prev_day|fmtdate }}</a>
+  {% endif %}
+  {% if next_day %}
+    <a class="btn" href="{{ url_for('day_view', campaign=campaign, date=next_day, level=level, variant=variant) }}">{{ next_day|fmtdate }} &rarr;</a>
+  {% endif %}
+
+  {% if levels|length > 1 %}
+    <span class="faint" style="margin-left:8px">Level:</span>
+    <a class="btn {{ 'btn-primary' if not level }}" href="{{ url_for('day_view', campaign=campaign, date=date, variant=variant) }}">all</a>
+    {% for lv in levels %}
+      <a class="btn {{ 'btn-primary' if level == lv }}"
+         href="{{ url_for('day_view', campaign=campaign, date=date, level=lv, variant=variant) }}">{{ lv }}</a>
+    {% endfor %}
+  {% endif %}
+  {% if variants %}
+    <span class="faint" style="margin-left:8px"
+          title="Reprocessings and scratch copies kept in a subdirectory beside the main tree">Subdir:</span>
+    <a class="btn {{ 'btn-primary' if not variant }}"
+       href="{{ url_for('day_view', campaign=campaign, date=date, level=level) }}">all</a>
+    <a class="btn {{ 'btn-primary' if variant == no_variant }}"
+       href="{{ url_for('day_view', campaign=campaign, date=date, level=level, variant=no_variant) }}">main</a>
+    {% for v in variants %}
+      <a class="btn {{ 'btn-primary' if variant == v }}"
+         href="{{ url_for('day_view', campaign=campaign, date=date, level=level, variant=v) }}">{{ v }}</a>
+    {% endfor %}
+  {% endif %}
+</div>
+
+{% if not scans %}
+  <div class="empty-state">
+    <h2>No scans for this day{% if level %} at level {{ level }}{% endif %}</h2>
+    {% if quicklooks %}<p class="muted">{{ quicklooks|length }} quicklook images are present &mdash; see below.</p>{% endif %}
+  </div>
+{% else %}
+
+<h2>Timeline</h2>
+<div class="timeline">
+  {% for tick in timeline.hours %}
+    <div class="tick" style="left:{{ tick.left }}%"><span>{{ '%02d' % tick.hour }}</span></div>
+  {% endfor %}
+  {% for item in timeline.events %}
+    {% set known = ['ppi','rhi','vpt','fix','man','srhi'] %}
+    <a class="ev ev-{{ item.scan_type if item.scan_type in known else 'other' }}"
+       style="left:{{ item.left }}%;width:{{ item.width }}%"
+       href="{{ url_for('scan_view', file_id=item.id) }}"
+       title="{{ item.time_fmt }} {{ item.scan_type|upper }} {{ item.level }}"></a>
+  {% endfor %}
+</div>
+<div class="timeline-axis"></div>
+<div style="font-size:12.5px;margin-top:4px">
+  {% for t in scans|map(attribute='scan_type')|unique|sort %}{{ scan_chip(t) }} {% endfor %}
+  <span class="faint">&nbsp;hours UTC</span>
+</div>
+
+<h2>Scans</h2>
+<div class="card" style="padding:0;overflow:auto">
+  <table class="data">
+    <thead>
+      <tr>
+        <th>Time</th><th>Type</th><th>Level</th><th>Period</th><th>Variant</th>
+        <th class="num">Sweeps</th><th class="num">Rays</th>
+        <th>Fixed angle</th><th class="num">Range</th>
+        <th class="num">Size</th><th class="num">QL</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for scan in scans %}
+      <tr>
+        <td class="mono"><a href="{{ url_for('scan_view', file_id=scan.id) }}">{{ scan.time_fmt }}</a></td>
+        <td>{{ scan_chip(scan.scan_type) }}</td>
+        <td>{{ level_chip(scan.level) }}</td>
+        <td>{{ period_chip(scan.period) }}</td>
+        <td>
+          {%- if scan.variant %}<span class="chip" title="subdirectory {{ scan.variant }}">{{ scan.variant }}</span>{% endif -%}
+          {%- if scan.scan_variant %}<span class="chip">{{ scan.scan_variant }}</span>{% endif -%}
+        </td>
+        <td class="num">{{ scan.n_sweeps if scan.n_sweeps is not none else '' }}</td>
+        <td class="num">{{ scan.n_rays if scan.n_rays is not none else '' }}</td>
+        <td class="mono">
+          {%- if scan.fixed_angle_list -%}
+            {{ scan.fixed_angle_list[:3]|join(', ') }}{% if scan.fixed_angle_list|length > 3 %} …{% endif %}
+          {%- endif -%}
+        </td>
+        <td class="num">{% if scan.range_max_km %}{{ scan.range_max_km|round(0)|int }} km{% endif %}</td>
+        <td class="num">{{ scan.size_fmt }}</td>
+        <td class="num">{{ scan.n_quicklooks or '' }}</td>
+        <td><a href="{{ url_for('scan_view', file_id=scan.id) }}">view</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+{% if scans and scans[0].n_sweeps is none %}
+  <div class="notice">
+    Sweep geometry is not indexed for this campaign yet. Run
+    <code class="mono">python build_index.py --deep --campaign {{ campaign }}</code>
+    to fill in sweeps, ray counts, ranges and fixed angles.
+  </div>
+{% endif %}
+{% endif %}
+
+{% if quicklooks %}
+<h2>Quicklooks <span class="faint" style="font-weight:400">({{ quicklooks|length }})</span></h2>
+<div class="gallery">
+  {% for image in quicklooks[:120] %}
+  <a class="thumb" href="{{ url_for('image_view', file_id=image.id) }}" target="_blank">
+    <img loading="lazy" src="{{ url_for('image_view', file_id=image.id) }}"
+         alt="{{ image.scan_type|upper }} quicklook at {{ image.time_fmt }}">
+    <div class="cap">
+      {{ image.time_fmt }} &middot; {{ image.scan_type|upper }}
+      {%- if image.angle is not none %} &middot; {{ image.angle_kind }}{{ image.angle }}&deg;{% endif %}
+    </div>
+  </a>
+  {% endfor %}
+</div>
+{% if quicklooks|length > 120 %}
+  <p class="muted">Showing the first 120 of {{ quicklooks|length }} images.</p>
+{% endif %}
+{% endif %}
+{% endblock %}

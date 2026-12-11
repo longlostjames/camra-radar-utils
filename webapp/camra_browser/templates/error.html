@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ code }} &mdash; CAMRa{% endblock %}
+{% block content %}
+<div class="empty-state">
+  <h2>{{ code }}</h2>
+  <p class="muted">{{ message }}</p>
+  <p><a class="btn" href="{{ url_for('home') }}">Back to campaigns</a></p>
+</div>
+{% endblock %}

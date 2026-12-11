@@ -1,0 +1,13 @@
+# Generated at runtime, not source.
+_render_cache/
+_lotus_probe/
+_diag/
+__pycache__/
+*.pyc
+
+# The index is a cache of the filesystem, rebuildable in seconds by
+# build_index.py, and runs to hundreds of megabytes. The glob covers the
+# rotated and staged copies the rebuild leaves beside it
+# (camra_index.prev.sqlite, camra_index.new.sqlite) as well as the live
+# one, and the local serving copy should a scratch directory be absent.
+camra_index*.sqlite*

@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% from "_macros.html" import scan_chip, level_chip, period_chip, stat, crumbs %}
+{% block title %}{{ overview.label }} &mdash; CAMRa{% endblock %}
+
+{% block breadcrumbs %}
+{{ crumbs([('Campaigns', url_for('home')), (overview.label, None)]) }}
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>{{ overview.label }}</h1>
+  <div class="sub">{{ overview.expansion }}</div>
+</div>
+
+<div class="stats">
+  {{ stat("{:,}".format(summary.n_data or 0), "scans") }}
+  {{ stat(summary.n_days or 0, "days with data") }}
+  {{ stat("{:,}".format(summary.n_quicklook or 0), "quicklooks") }}
+  {% if summary.bytes_data %}
+    {{ stat((summary.bytes_data / 1024**3)|round(1) ~ " GB", "volume") }}
+  {% endif %}
+</div>
+
+<div class="btn-row" style="margin-top:0">
+  <a class="btn" href="{{ url_for('campaign_metadata', campaign=campaign) }}">Campaign metadata</a>
+  <a class="btn" href="{{ url_for('search_view', campaign=campaign) }}">Search scans</a>
+  {% if days %}
+    <a class="btn" href="{{ url_for('day_view', campaign=campaign, date=days[-1].date) }}">
+      Latest day ({{ days[-1].date_fmt }})
+    </a>
+  {% endif %}
+</div>
+
+{% if summary.scan_types or summary.levels %}
+<div class="card" style="margin-top:16px">
+  <div style="display:flex;flex-wrap:wrap;gap:24px">
+    {% if summary.scan_types %}
+    <div>
+      <h3 style="margin-top:0">Scan types</h3>
+      {% for entry in summary.scan_types %}
+        {{ scan_chip(entry.scan_type) }}
+        <span class="faint mono" style="font-size:12px">{{ "{:,}".format(entry.n) }}</span>&nbsp;&nbsp;
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% if summary.levels %}
+    <div>
+      <h3 style="margin-top:0">Processing levels</h3>
+      {% for entry in summary.levels %}
+        {{ level_chip(entry.level) }}
+        <span class="faint mono" style="font-size:12px">{{ "{:,}".format(entry.n) }}</span>&nbsp;&nbsp;
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+{% if not days %}
+  <div class="empty-state">
+    <h2>No data indexed for this campaign</h2>
+    <p class="muted">Run <code class="mono">python build_index.py --campaign {{ campaign }}</code>.</p>
+  </div>
+{% else %}
+
+<h2>Calendar</h2>
+<p class="muted" style="margin-top:-6px;font-size:13.5px">
+  Shaded by number of scans per day. Select a day to see its scans.
+</p>
+
+<div class="calendar-wrap">
+  {% for month in calendar_months %}
+  <div class="month">
+    <h4>{{ month.label }}</h4>
+    <table class="cal">
+      <thead><tr>
+        {% for d in ['Mo','Tu','We','Th','Fr','Sa','Su'] %}<th>{{ d }}</th>{% endfor %}
+      </tr></thead>
+      <tbody>
+        {% for week in month.weeks %}
+        <tr>
+          {% for cell in week %}
+          <td>
+            {% if not cell.in_month %}
+              <div class="cal-cell empty">{{ cell.day }}</div>
+            {% elif cell.info %}
+              {% set n = cell.info.n_data %}
+              {% set frac = (n / max_scans) if max_scans else 0 %}
+              {% set q = 'q1' if frac <= 0.05 else 'q2' if frac <= 0.15
+                         else 'q3' if frac <= 0.35 else 'q4' if frac <= 0.6
+                         else 'q5' if frac <= 0.85 else 'q6' %}
+              <a class="cal-cell has-data {{ q }}"
+                 href="{{ url_for('day_view', campaign=campaign, date=cell.date) }}"
+                 title="{{ cell.info.date_fmt }}: {{ n }} scans ({{ cell.info.scan_types|join(', ')|upper }}){% if cell.info.n_quicklook %}, {{ cell.info.n_quicklook }} quicklooks{% endif %}">
+                {{ cell.day }}
+              </a>
+            {% else %}
+              <div class="cal-cell nodata">{{ cell.day }}</div>
+            {% endif %}
+          </td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="cal-legend">
+  <span>Fewer scans</span>
+  <span class="swatch" style="background:var(--seq-100)"></span>
+  <span class="swatch" style="background:var(--seq-200)"></span>
+  <span class="swatch" style="background:var(--seq-300)"></span>
+  <span class="swatch" style="background:var(--seq-400)"></span>
+  <span class="swatch" style="background:var(--seq-500)"></span>
+  <span class="swatch" style="background:var(--seq-700)"></span>
+  <span>More (max {{ max_scans }})</span>
+</div>
+
+<h2>Days</h2>
+<div class="card" style="padding:0;overflow:auto">
+  <table class="data">
+    <thead>
+      <tr>
+        <th>Date</th><th class="num">Scans</th><th class="num">Quicklooks</th>
+        <th>Scan types</th><th>Periods</th><th class="num">Volume</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for day in days %}
+      <tr>
+        <td><a href="{{ url_for('day_view', campaign=campaign, date=day.date) }}">{{ day.date_fmt }}</a></td>
+        <td class="num">{{ day.n_data }}</td>
+        <td class="num">{{ day.n_quicklook }}</td>
+        <td>{% for t in day.scan_types %}{{ scan_chip(t) }} {% endfor %}</td>
+        <td>{% for p in day.periods %}{{ period_chip(p) }} {% endfor %}</td>
+        <td class="num">
+          {%- if day.bytes_data -%}{{ (day.bytes_data / 1024**3)|round(2) }} GB{%- endif -%}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

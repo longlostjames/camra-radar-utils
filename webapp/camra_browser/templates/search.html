@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+{% from "_macros.html" import scan_chip, level_chip, period_chip, crumbs %}
+{% block title %}Search scans &mdash; CAMRa{% endblock %}
+
+{% block breadcrumbs %}
+{{ crumbs([('Campaigns', url_for('home')), ('Search', None)]) }}
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>Search scans</h1>
+  <div class="sub">Filter by campaign, scan geometry, time of day and field.</div>
+</div>
+
+<div class="card">
+  <form method="get" action="{{ url_for('search_view', source=None) }}">
+    {# A GET form replaces the whole query string, so the chosen holding
+       has to be resubmitted or searching would silently jump back to the
+       GWS. #}
+    <input type="hidden" name="source" value="{{ source }}">
+    <div class="filters">
+      <div class="field">
+        <label for="campaign">Campaign</label>
+        <select id="campaign" name="campaign">
+          <option value="">any</option>
+          {% for key, info in campaigns.items() %}
+            <option value="{{ key }}" {{ 'selected' if params.campaign == key }}>{{ overviews[key].label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="scan_type">Scan type</label>
+        <select id="scan_type" name="scan_type">
+          <option value="">any</option>
+          {% for t in scan_types %}
+            <option value="{{ t }}" {{ 'selected' if params.scan_type == t }}>{{ t|upper }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="level">Level</label>
+        <select id="level" name="level">
+          <option value="">any</option>
+          {% for lv in levels %}
+            <option value="{{ lv }}" {{ 'selected' if params.level == lv }}>{{ lv }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="period">Period</label>
+        <select id="period" name="period">
+          <option value="">any</option>
+          {% for p in periods %}
+            <option value="{{ p }}" {{ 'selected' if params.period == p }}>{{ p|upper }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% if variants %}
+      <div class="field">
+        <label for="variant" title="Reprocessings and scratch copies kept in a subdirectory beside the main tree">Subdir</label>
+        <select id="variant" name="variant">
+          <option value="">any</option>
+          <option value="{{ no_variant }}" {{ 'selected' if params.variant == no_variant }}>main tree only</option>
+          {% for v in variants %}
+            <option value="{{ v }}" {{ 'selected' if params.variant == v }}>{{ v }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endif %}
+
+      <div class="field">
+        <label for="date_from">Date from</label>
+        <input id="date_from" type="date" name="date_from" value="{{ raw_args.get('date_from', '') }}">
+      </div>
+      <div class="field">
+        <label for="date_to">Date to</label>
+        <input id="date_to" type="date" name="date_to" value="{{ raw_args.get('date_to', '') }}">
+      </div>
+      <div class="field">
+        <label for="time_from">Time from (UTC)</label>
+        <input id="time_from" type="time" name="time_from" value="{{ raw_args.get('time_from', '') }}">
+      </div>
+      <div class="field">
+        <label for="time_to">Time to (UTC)</label>
+        <input id="time_to" type="time" name="time_to" value="{{ raw_args.get('time_to', '') }}">
+      </div>
+
+      <div class="field">
+        <label for="elev_min">Elevation min (&deg;)</label>
+        <input id="elev_min" type="number" step="0.1" name="elev_min" value="{{ raw_args.get('elev_min', '') }}">
+      </div>
+      <div class="field">
+        <label for="elev_max">Elevation max (&deg;)</label>
+        <input id="elev_max" type="number" step="0.1" name="elev_max" value="{{ raw_args.get('elev_max', '') }}">
+      </div>
+      <div class="field">
+        <label for="azim_min">Azimuth min (&deg;)</label>
+        <input id="azim_min" type="number" step="0.1" name="azim_min" value="{{ raw_args.get('azim_min', '') }}">
+      </div>
+      <div class="field">
+        <label for="azim_max">Azimuth max (&deg;)</label>
+        <input id="azim_max" type="number" step="0.1" name="azim_max" value="{{ raw_args.get('azim_max', '') }}">
+      </div>
+
+      <div class="field">
+        <label for="field_name">Contains field</label>
+        <input id="field_name" type="text" name="field_name" placeholder="e.g. ZDR"
+               value="{{ raw_args.get('field_name', '') }}">
+      </div>
+      <div class="field">
+        <label for="limit">Per page</label>
+        <select id="limit" name="limit">
+          {% for n in [50, 100, 250, 500] %}
+            <option value="{{ n }}" {{ 'selected' if page_size == n }}>{{ n }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn btn-primary" type="submit">Search</button>
+      <a class="btn" href="{{ url_for('search_view') }}">Reset</a>
+      <label style="font-size:13px;display:flex;align-items:center;gap:6px">
+        <input type="checkbox" name="superseded" value="1"
+               {{ 'checked' if params.include_superseded }}>
+        include superseded copies
+      </label>
+    </div>
+  </form>
+</div>
+
+{% if not submitted %}
+  <div class="notice">
+    Geometry filters use indexed sweep angles where a campaign has been
+    deep-scanned, and fall back to the angle in a matching quicklook filename
+    otherwise.
+  </div>
+{% else %}
+  <h2>{{ "{:,}".format(results.total) }} match{{ '' if results.total == 1 else 'es' }}</h2>
+
+  {% if results.rows %}
+  <div class="card" style="padding:0;overflow:auto">
+    <table class="data">
+      <thead>
+        <tr>
+          <th>Campaign</th><th>Date</th><th>Time</th><th>Type</th><th>Level</th>
+          <th>Period</th><th>Variant</th><th class="num">Sweeps</th><th>Angles</th>
+          <th class="num">Elev</th><th class="num">Azim</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in results.rows %}
+        <tr>
+          <td>{{ overviews[row.campaign].label if row.campaign in overviews else row.campaign }}</td>
+          <td class="mono">
+            <a href="{{ url_for('day_view', campaign=row.campaign, date=row.date) }}">{{ row.date_fmt }}</a>
+          </td>
+          <td class="mono"><a href="{{ url_for('scan_view', file_id=row.id) }}">{{ row.time_fmt }}</a></td>
+          <td>{{ scan_chip(row.scan_type) }}</td>
+          <td>{{ level_chip(row.level) }}</td>
+          <td>{{ period_chip(row.period) }}</td>
+          <td>
+            {%- if row.variant %}<span class="chip">{{ row.variant }}</span>{% endif -%}
+            {%- if row.scan_variant %}<span class="chip">{{ row.scan_variant }}</span>{% endif -%}
+          </td>
+          <td class="num">{{ row.n_sweeps if row.n_sweeps is not none else '' }}</td>
+          <td class="mono">
+            {%- if row.fixed_angle_list -%}
+              {{ row.fixed_angle_list[:2]|join(', ') }}{% if row.fixed_angle_list|length > 2 %} …{% endif %}
+            {%- elif row.quicklook_angle is not none -%}
+              {{ row.quicklook_angle|round(2) }}
+            {%- endif -%}
+          </td>
+          <td class="num">
+            {%- if row.elevation_min is not none -%}
+              {{ row.elevation_min|round(1) }}–{{ row.elevation_max|round(1) }}
+            {%- endif -%}
+          </td>
+          <td class="num">
+            {%- if row.azimuth_min is not none -%}
+              {{ row.azimuth_min|round(1) }}–{{ row.azimuth_max|round(1) }}
+            {%- endif -%}
+          </td>
+          <td><a href="{{ url_for('scan_view', file_id=row.id) }}">view</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if n_pages > 1 %}
+  <div class="pager">
+    {% set base = raw_args.to_dict() %}
+    {% if page > 1 %}
+      {% set _ = base.update({'page': page - 1}) %}
+      <a class="btn" href="{{ url_for('search_view', **base) }}">&larr; Previous</a>
+    {% endif %}
+    <span class="muted">Page {{ page }} of {{ n_pages }}</span>
+    {% if page < n_pages %}
+      {% set _ = base.update({'page': page + 1}) %}
+      <a class="btn" href="{{ url_for('search_view', **base) }}">Next &rarr;</a>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% else %}
+    <div class="empty-state"><h2>No scans match these filters</h2></div>
+  {% endif %}
+{% endif %}
+{% endblock %}

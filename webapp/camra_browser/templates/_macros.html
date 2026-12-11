@@ -1,0 +1,30 @@
+{# Shared presentation fragments. #}
+
+{% macro scan_chip(scan_type) -%}
+  {%- set known = ['ppi','rhi','vpt','fix','man','srhi','cal'] -%}
+  {%- set cls = scan_type if scan_type in known else 'other' -%}
+  <span class="chip" title="{{ scan_type|scanlabel }}">
+    <span class="dot dot-{{ cls }}"></span>{{ scan_type|upper or 'n/a' }}
+  </span>
+{%- endmacro %}
+
+{% macro level_chip(level) -%}
+  {%- if level %}<span class="chip chip-level">{{ level }}</span>{% endif -%}
+{%- endmacro %}
+
+{% macro period_chip(period) -%}
+  {%- if period %}<span class="chip chip-period">{{ period|upper }}</span>{% endif -%}
+{%- endmacro %}
+
+{% macro stat(value, label) -%}
+  <div class="stat"><div class="value">{{ value }}</div><div class="label">{{ label }}</div></div>
+{%- endmacro %}
+
+{% macro crumbs(items) -%}
+<div class="crumbs">
+  {%- for label, href in items -%}
+    {%- if not loop.first %}<span>/</span>{% endif -%}
+    {%- if href %}<a href="{{ href }}">{{ label }}</a>{% else %}{{ label }}{% endif -%}
+  {%- endfor -%}
+</div>
+{%- endmacro %}

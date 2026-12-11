@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% from "_macros.html" import crumbs %}
+{% block title %}{{ overview.label }} metadata &mdash; CAMRa{% endblock %}
+
+{% block breadcrumbs %}
+{{ crumbs([('Campaigns', url_for('home')),
+           (overview.label, url_for('campaign_view', campaign=campaign)),
+           ('Metadata', None)]) }}
+{% endblock %}
+
+{% macro person(entry) %}
+  <li>
+    <strong>{{ entry.name }}</strong>
+    {%- if entry.institution %}, {{ entry.institution }}{% endif %}
+    {%- if entry.email %} &middot; <a href="mailto:{{ entry.email }}">{{ entry.email }}</a>{% endif %}
+    {%- if entry.pid %} &middot; <a href="{{ entry.pid }}" target="_blank" rel="noopener">ORCID</a>{% endif %}
+  </li>
+{% endmacro %}
+
+{% block content %}
+<div class="page-head">
+  <h1>{{ meta.short_name }}</h1>
+  <div class="sub">{{ meta.expansion }}</div>
+</div>
+
+<div class="grid cols-2" style="grid-template-columns:minmax(0,2fr) minmax(280px,1fr)">
+  <div>
+    {% if meta.abstract %}
+    <div class="card">
+      <h3 style="margin-top:0">Abstract</h3>
+      <div class="prose">
+        {% for para in meta.abstract.split('\n\n') %}<p>{{ para }}</p>{% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="card">
+      <h3 style="margin-top:0">People</h3>
+      {% if meta.principal_investigator %}
+        <h4 style="margin:0 0 4px;font-size:13px">Principal investigator</h4>
+        <ul style="margin:0 0 12px;padding-left:20px">{{ person(meta.principal_investigator) }}</ul>
+      {% endif %}
+      {% if meta.co_investigators %}
+        <h4 style="margin:0 0 4px;font-size:13px">Co-investigators</h4>
+        <ul style="margin:0 0 12px;padding-left:20px">
+          {% for entry in meta.co_investigators %}{{ person(entry) }}{% endfor %}
+        </ul>
+      {% endif %}
+      {% if meta.project_partners %}
+        <h4 style="margin:0 0 4px;font-size:13px">Project partners</h4>
+        <ul style="margin:0;padding-left:20px">
+          {% for entry in meta.project_partners %}{{ person(entry) }}{% endfor %}
+        </ul>
+      {% endif %}
+    </div>
+
+    {% if meta.instruments %}
+    <div class="card">
+      <h3 style="margin-top:0">Instruments</h3>
+      {# The heading is the instrument's stable identity, with no
+         organisation in it. The name the data is published under carries
+         the prefix of whoever ran the instrument at the time, so it
+         depends on when each scan was taken and is reported from the
+         files themselves rather than from this campaign's YAML. #}
+      {% if published_names %}
+        <div class="muted" style="font-size:13px;padding-bottom:6px">
+          Published in this campaign as
+          {% for p in published_names %}
+            <span class="mono">{{ p.name }}</span>{% if p.versions %}
+              (v{{ p.versions|join(', v') }}){% endif %}{% if not loop.last %}, {% endif %}
+          {% endfor %}
+        </div>
+      {% endif %}
+      {% for instrument in meta.instruments %}
+        <div style="padding:10px 0;border-top:1px solid var(--border)">
+          <div class="mono" style="font-weight:600">{{ instrument.name }}</div>
+          {% if instrument.title %}<div class="muted" style="font-size:13.5px">{{ instrument.title }}</div>{% endif %}
+          <dl class="kv" style="margin-top:8px">
+            {% if instrument.source %}<dt>Source</dt><dd>{{ instrument.source }}</dd>{% endif %}
+            {% if instrument.platform %}
+              <dt>Platform</dt>
+              <dd>{{ instrument.platform.get('location', '') }}
+                  {{ instrument.platform.get('deployment_mode', '') }}</dd>
+            {% endif %}
+            {% if instrument.data_creator %}
+              <dt>Data creator</dt><dd>{{ instrument.data_creator.get('name', '') }}</dd>
+            {% endif %}
+            {% if instrument.instrument_software %}
+              <dt>Instrument software</dt>
+              <dd>{{ instrument.instrument_software.get('name', '') }}
+                  {{ instrument.instrument_software.get('version', '') }}</dd>
+            {% endif %}
+            {% if instrument.processing_software %}
+              <dt>Processing software</dt>
+              <dd>{{ instrument.processing_software.get('url', '') }}
+                  {{ instrument.processing_software.get('version', '') }}</dd>
+            {% endif %}
+          </dl>
+          {% if instrument.usage %}
+            <div style="margin-top:8px;font-size:13.5px">
+              <span class="muted">Usage:</span>
+              {{ instrument.usage|join('; ') if instrument.usage is iterable
+                 and instrument.usage is not string else instrument.usage }}
+            </div>
+          {% endif %}
+          {% if instrument.data_licence %}
+            <div class="faint" style="margin-top:8px;font-size:12.5px">{{ instrument.data_licence }}</div>
+          {% endif %}
+          {% if instrument.acknowledgement %}
+            <details style="margin-top:8px">
+              <summary class="muted" style="font-size:13px;cursor:pointer">Acknowledgement</summary>
+              <div class="prose" style="font-size:13px;margin-top:6px">{{ instrument.acknowledgement }}</div>
+            </details>
+          {% endif %}
+        </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+
+  <div>
+    <div class="card">
+      <h3 style="margin-top:0">Project</h3>
+      <dl class="kv">
+        <dt>Tracking tag</dt><dd>{{ meta.tracking_tag }}</dd>
+        {% if meta.admin.project_type %}<dt>Type</dt><dd>{{ meta.admin.project_type }}</dd>{% endif %}
+        {% if meta.admin.facility_charge %}<dt>Facility charge</dt><dd>{{ meta.admin.facility_charge }}</dd>{% endif %}
+        {% if meta.grant.ref %}<dt>Grant</dt><dd>{{ meta.grant.ref }}</dd>{% endif %}
+        {% if meta.grant.value %}<dt>Value</dt><dd>{{ meta.grant.value }}</dd>{% endif %}
+        {% if meta.grant.start_date %}<dt>Start</dt><dd>{{ meta.grant.start_date }}</dd>{% endif %}
+        {% if meta.grant.end_date %}<dt>End</dt><dd>{{ meta.grant.end_date }}</dd>{% endif %}
+      </dl>
+    </div>
+
+    {% for title, items in [('Scientific area', scientific_area),
+                            ('ENRI', enri),
+                            ('Research area', research_area)] %}
+      {% if items %}
+      <div class="card">
+        <h3 style="margin-top:0">{{ title }}</h3>
+        <dl class="kv kv-pct">
+          {% for name, share in items %}<dt>{{ name }}</dt><dd>{{ share }}</dd>{% endfor %}
+        </dl>
+      </div>
+      {% endif %}
+    {% endfor %}
+
+    <div class="card">
+      <h3 style="margin-top:0">Source</h3>
+      <div class="faint mono" style="font-size:12px;word-break:break-all">{{ meta.yaml_path }}</div>
+    </div>
+  </div>
+</div>
+{% endblock %}

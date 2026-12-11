@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% from "_macros.html" import scan_chip, stat %}
+{% block title %}CAMRa campaigns{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <h1>CAMRa campaigns</h1>
+  <div class="sub">
+    Processed data from the Chilbolton Advanced Meteorological Radar.
+    Showing <strong>{{ source_info.label }}</strong> &mdash;
+    {{ source_info.note }}
+    {{ "{:,}".format(stats.n_data) }} data files and
+    {{ "{:,}".format(stats.n_quicklook) }} quicklooks indexed here.
+  </div>
+  {# The other holdings are not copies: say what is in each so the picker is
+     a choice between known quantities rather than a guess. #}
+  <div class="source-note">
+    Elsewhere:
+    {% for key, info in sources.items() if key != source %}
+      {{ info.label }}
+      ({% if source_counts.get(key) %}{{ "{:,}".format(source_counts[key]) }} scans{% else %}not indexed{% endif %}){% if not loop.last %} &middot; {% endif %}
+    {% endfor %}
+  </div>
+</div>
+
+{% if not rows %}
+  <div class="card">
+    <p>Nothing indexed for <strong>{{ source_info.label }}</strong> yet.</p>
+    <p class="meta mono">python build_index.py --source {{ source }}</p>
+  </div>
+{% endif %}
+
+<div class="grid cols-2">
+  {% for row in rows %}
+  <a class="card campaign-card" href="{{ url_for('campaign_view', campaign=row.campaign) }}">
+    <h2>{{ row.label }}</h2>
+    <div class="expansion">{{ row.expansion }}</div>
+
+    <div class="stats" style="margin:0 0 10px">
+      {{ stat("{:,}".format(row.n_data or 0), "scans") }}
+      {{ stat(row.n_days or 0, "days") }}
+      {{ stat("{:,}".format(row.n_quicklook or 0), "quicklooks") }}
+    </div>
+
+    {% if row.scan_types %}
+      <div style="margin-bottom:8px">
+        {% for entry in row.scan_types %}{{ scan_chip(entry.scan_type) }} {% endfor %}
+      </div>
+    {% endif %}
+
+    <div class="meta">
+      {% if row.first_date %}{{ row.first_date_fmt }} to {{ row.last_date_fmt }}{% else %}no data indexed{% endif %}
+      {% if row.tracking_tag %} &middot; <span class="mono">{{ row.tracking_tag }}</span>{% endif %}
+      {% if row.pi %} &middot; PI {{ row.pi }}{% endif %}
+    </div>
+  </a>
+  {% endfor %}
+</div>
+{% endblock %}
