@@ -56,7 +56,7 @@
 
     project_partners:
 
-    ncas_instruments:
+    facility_instruments:
       - ncas-mobile-ka-band-radar-1:
           title: Moment data from NCAS Mobile Ka-band Radar (Kepler)
           source: NCAS Mobile Ka-band Radar unit 1
@@ -70,9 +70,9 @@
             version: /home/vin/WORK/MBR3_XCRL_B3XC/ews/rx_client/Debug/rx_client 20161014-1951
           data_creator: 
             name: Chris Walden
-            email: chris.walden@ncas.ac.uk
+            email: chris.walden@stfc.ac.uk
             pid: https://orcid.org/0000-0002-5718-466X
-            institution: National Centre for Atmospheric Science (NCAS) and Science and Technology Facilities Council (STFC) as part of UK Research and Innovation (UKRI)
+            institution: Science and Technology Facilities Council (STFC)
           processing_software:
             url:  https://github.com/longlostjames/kepler-radar-utils/releases/tag/v1.0.2
             version: v1.0.2
@@ -83,7 +83,7 @@
             It uses instrumentation provided by the Atmospheric Measurement and Observation Facility (AMOF), part of NERC National Capability.
             Users should acknowledge the National Centre for Atmospheric Science (NCAS) as the data provider.
 
-      - ncas-radar-camra-1:
+      - radar-camra-1:
           title: Moment data from the Chilbolton Advanced Meteorological Radar (CAMRa)
           source: NCAS S-Band CAMRa Weather Radar unit 1
           platform:
@@ -93,9 +93,9 @@
             location_keywords: Chilbolton, Hampshire, England
           data_creator: 
             name: Chris Walden
-            email: chris.walden@ncas.ac.uk
+            email: chris.walden@stfc.ac.uk
             pid: https://orcid.org/0000-0002-5718-466X
-            institution: National Centre for Atmospheric Science (NCAS) and Science and Technology Facilities Council (STFC) as part of UK Research and Innovation (UKRI)
+            institution: Science and Technology Facilities Council (STFC)
           instrument_software:
             name: https://gate.chobs.rl.ac.uk/svn/radar-camra/trunk (radar-camra-rec)
             version: Revision 62

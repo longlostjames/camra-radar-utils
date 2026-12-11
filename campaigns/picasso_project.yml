@@ -1,0 +1,121 @@
+---
+
+- CFARR_0002:
+
+    project_name: PICASSO (Parameterizing ice clouds using airborne observations and triple-frequency Doppler radar data)
+
+    amof_admin:
+      tracking_tag: CFARR_0002
+      project_type: NERC Standard Grant
+      facility_charge: £39,250
+      requested_dates:
+        -
+      delivered_dates:
+
+    grant:
+      ref: NE/P012426/1
+      start_date: 01/10/2017
+      end_date: 31/12/2021
+      value: £609,423
+      grade:
+      scheme:
+      programme:
+
+      abstract: |-
+        Ice clouds have an important role in the atmosphere, influencing radiative transfer and precipitation
+        formation. The global climatic impact of all clouds types is estimated as a cooling effect. This net
+        cooling effect results from the opposing impacts from liquid clouds (which cool by reflecting sunlight
+        back into space) and ice clouds (which warm through a "greenhouse" effect). Unfortunately there is a
+        lack of understanding of many of the physical processes occurring in ice clouds due to the complexity
+        of ice particle processes and interactions between atmospheric motions, water vapour, and aerosol
+        particles. This means ice clouds are a source of significant uncertainty in climate simulations, and
+        can lead to errors in weather forecasts. Establishing which models are the most accurate remains
+        difficult due to the lack of observations of ice cloud properties. Remote sensing techniques (e.g.
+        radar) can provide observations of ice clouds over large areas on a continuous basis, making them ideal
+        for assessing model skill. However, these techniques do not typically directly measure the atmospherically
+        relevant quantity (e.g. mass of condensed water in a volume of air), and a retrieval must be used to
+        obtain comparable data. These retrievals must invoke several assumptions about the properties of the ice
+        clouds, properties which in reality are highly uncertain. We propose a project to collect a new dataset
+        using in-situ observations from a research aircraft to directly observed ice cloud properties. At the same
+        time, three different radars operating at difference wavelengths will scan the same clouds to allow a
+        variety of radar retrievals to be developed and evaluated. We will obtain data during overpasses from a
+        variety of different satellites which observe ice clouds from space. This work will improve fundamental
+        understanding of ice cloud properties, and lead to improved remote sensing retrievals, both of which will
+        lead to improved model accuracy and reduced uncertainty.
+
+      scientific_area:
+        - Atmospheric: 100%
+        - Earth: 0%
+        - Freshwater: 0%
+        - Marine: 0%
+        - Terrestrial: 0%
+      ENRI:
+        - Biodiversity: 0%
+        - Environmental Risks and Hazards: 20%
+        - Global Change: 40%
+        - Natural Resource Management: 30%
+        - Pollution and Waste: 10%
+      research_area:
+        - Atmospheric physics and chemistry:
+          - Tropospheric processes: 20%
+          - Water in the atmosphere: 20%
+        - Climate and climate change:
+          - Climate and climate change: 20%
+          - Regional weather and extreme events: 20%
+        - Instrumentation, sensors and detectors:
+          - Survey and monitoring: 20%
+      keywords:
+
+    principal_investigator:
+      name: Jonathan Crosier
+      institution: University of Manchester
+      email: jonathan.crosier@manchester.ac.uk
+      pid: https://orcid.org/0000-0002-3086-4729
+
+    co-investigators:
+      - Chris Westbrook:
+          institution: University of Reading
+          pid: https://orcid.org/0000-0002-2889-8815
+      - James Dorsey:
+          institution: University of Manchester
+          pid: https://orcid.org/0000-0002-1720-9412
+
+    project_partners:
+      - Richard Cotton:
+          institution: Met Office
+          pid:
+      - Robin Hogan:
+          institution: ECMWF
+          pid: https://orcid.org/0000-0002-3180-5157
+
+    facility_instruments:
+      - radar-camra-1:
+          title: Moment data from the Chilbolton Advanced Meteorological Radar (CAMRa)
+          source: NCAS S-Band CAMRa Weather Radar unit 1
+          platform:
+            location: CAO
+            type: stationary_platform
+            deployment_mode: land
+            location_keywords: Chilbolton, Hampshire, England
+          data_creator:
+            name: Chris Walden
+            email: chris.walden@stfc.ac.uk
+            pid: https://orcid.org/0000-0002-5718-466X
+            institution: Science and Technology Facilities Council (STFC)
+          instrument_software:
+            name: https://gate.chobs.rl.ac.uk/svn/radar-camra/trunk (radar-camra-rec)
+            version: Revision 62
+
+          processing_software:
+            url: https://github.com/longlostjames/camra-radar-utils
+            version: v1.0.0
+
+          data_licence: This dataset is released for use under the Open Government Licence, OGL-UK-3.0 (see https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
+
+          acknowledgement: |-
+            This dataset was developed as part of the activity "PICASSO (Parameterizing ice clouds using airborne observations and triple-frequency Doppler radar data)",
+            funded by Natural Environment Research Council (NERC) Grant NE/P012426/1.
+            It uses instrumentation provided by the Atmospheric Measurement and Observation Facility (AMOF), part of NERC National Capability.
+            Users should acknowledge UK Research and Innovation as the data provider (in partnership with the National Centre for Atmospheric Science).
+          usage:
+            - bespoke aircraft tracking scans

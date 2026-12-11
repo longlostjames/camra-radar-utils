@@ -36,7 +36,7 @@
 
     project_partners:
 
-    ncas_instruments:
+    facility_instruments:
       - ncas-radar-mobile-ka-band-1:
           title: Moment data from NCAS Mobile Ka-band Radar (Kepler)
           source: NCAS Mobile Ka-band Radar unit 1
@@ -50,9 +50,9 @@
             version: /home/vin/WORK/MBR3_XCRL_B3XC/ews/rx_client/Debug/rx_client 20161014-1951
           data_creator: 
             name: Chris Walden
-            email: chris.walden@ncas.ac.uk
+            email: chris.walden@stfc.ac.uk
             pid: https://orcid.org/0000-0002-5718-466X
-            institution: National Centre for Atmospheric Science (NCAS) and Science and Technology Facilities Council (STFC) as part of UK Research and Innovation (UKRI)
+            institution: Science and Technology Facilities Council (STFC)
           data_licence: This dataset is released for use under the Open Government Licence, OGL-UK-3.0 (see https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
           acknowledgement: |-
             This dataset was developed as part of the activity "CCREST-M", 
@@ -63,7 +63,7 @@
             Science (NCAS) as the data provider.
           usage:
             - bespoke scanning
-      - ncas-radar-camra-1:
+      - radar-camra-1:
           title: Moment data from NCAS CAMRa Radar
           source: NCAS S-Band CAMRa Weather Radar unit 1
           platform:
@@ -77,9 +77,9 @@
             version: Revision 57
           data_creator: 
             name: Chris Walden
-            email: chris.walden@ncas.ac.uk
+            email: chris.walden@stfc.ac.uk
             pid: https://orcid.org/0000-0002-5718-466X
-            institution: National Centre for Atmospheric Science (NCAS) and Science and Technology Facilities Council (STFC) as part of UK Research and Innovation (UKRI)
+            institution: Science and Technology Facilities Council (STFC)
           data_licence: This dataset is released for use under the Open Government Licence, OGL-UK-3.0 (see https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
           acknowledgement: |-
             This dataset was developed as part of the activity "CCREST-M", 

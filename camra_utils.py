@@ -28,6 +28,7 @@ from pyart.io.common import _test_arguments, make_time_unit_str
 import yaml
 
 import os, fnmatch, glob
+import csv
 
 from io import StringIO
 
@@ -128,6 +129,14 @@ ANGLE_TIMING = {
     #
     # Only the angle is established.  Nothing here measures the raw *time*
     # convention, so time_at_ray_centre stays as v1.1.0 had it.
+    # v1.3.0 keeps v1.2.0's angle timing unchanged and adds the per-day
+    # azimuth backlash from BACKLASH_TABLES.  The timing terms are not
+    # re-derived: the backlash does not scale with rate and the timing
+    # terms do, so the two are separable and the earlier fit stands.
+    ("dymecs",  "1.3.0"): dict(duration_offset=-0.0076,
+                               duration_offset_ppi=-0.0096,
+                               time_at_ray_centre=True,
+                               angle_at_ray_centre=True),
     ("dymecs",  "1.2.0"): dict(duration_offset=-0.0076,
                                duration_offset_ppi=-0.0096,
                                time_at_ray_centre=True,
@@ -161,6 +170,7 @@ ANGLE_TIMING = {
 NOISE_MODE = {
     ("woest", "1.0.2"): "compute",
     ("dymecs", "1.1.0"): "compute",
+    ("dymecs", "1.3.0"): "compute",
     ("dymecs", "1.2.0"): "compute",
 }
 
@@ -180,6 +190,7 @@ def get_noise_mode(campaign, data_version):
 HARD_MASK = {
     ("woest", "1.0.2"): True,
     ("dymecs", "1.1.0"): True,
+    ("dymecs", "1.3.0"): True,
     ("dymecs", "1.2.0"): True,
 }
 
@@ -206,6 +217,7 @@ NOISE_REUSE = {
     # directory, which is why its own tree is searched first on any
     # reprocessing; L1 (v1.0.0) remains for the four days v1.1.0 borrowed
     # rather than measured.
+    ("dymecs", "1.3.0"): ("L1_v1.3.0", "L1_v1.3.0", "L1_v1.2.0", "L1"),
     ("dymecs", "1.2.0"): ("L1_v1.2.0", "L1_v1.2.0", "L1"),
 }
 
@@ -234,8 +246,113 @@ NOISE_REUSE = {
 #: neighbour is 20120215, eight days off: every other DYMECS PPI-only day
 #: finds one within four.
 NOISE_NEIGHBOUR_DAYS = {
+    ("dymecs", "1.3.0"): 14,
     ("dymecs", "1.2.0"): 14,
 }
+
+
+#: Per-day azimuth backlash in degrees, as a CSV beside this module.
+#:
+#: Backlash is a constant angular offset taken up when the drive reverses,
+#: so it shows as a direction-reversing error: the clutter sits at +b on
+#: a decreasing sweep and -b on an increasing one.  That makes it
+#: invisible to ANGLE_TIMING, which only ever applies something
+#: proportional to scan_rate, and invisible to any fit against rate.
+#:
+#: Measured per day from ground clutter by backlash_survey.py.  Across
+#: DYMECS the campaign mean is zero (+0.0033 +/- 0.0068 deg as a
+#: displacement) so there is nothing global to apply, but individual days
+#: scatter with sd 0.0515 deg against a same-direction control floor of
+#: 0.0149 deg.  A handful of days are much worse than the rest:
+#: 2011-05-23 at b = -0.1204 +/- 0.0018 deg from 31 pairs, and the three
+#: March 2011 days at about +0.06 deg.
+#:
+#: Days with no opposed pair get zero rather than a neighbour's value.
+#: Unlike the noise level, which drifts slowly and so can be borrowed
+#: across a fortnight, b does not resemble its neighbours: consecutive
+#: days differ by more than the campaign sd.  Borrowing would import
+#: noise, and zero is what the uncorrected product already assumes.
+BACKLASH_TABLES = {
+    ("dymecs", "1.3.0"): "dymecs_azimuth_backlash.csv",
+}
+
+#: Who operated CAMRa, by era, most recent first.  The radar has changed
+#: hands twice: it was the Chilbolton Facility for Atmospheric and Radio
+#: Research's, funded by NERC through its Services and Facilities
+#: portfolio, until NCAS took it on on 01/04/2014, and it returned to STFC
+#: on 01/04/2026.  The published instrument name is the prefix joined to
+#: the stable stem, so cfarr-radar-camra-1, ncas-radar-camra-1 and
+#: stfc-radar-camra-1 in turn.
+#:
+#: Keyed on the date of the *observation*, not of the processing: a 2011
+#: scan reprocessed today is still CFARR's.  Who processed it is a
+#: separate fact and lives in creator_institution.
+CAMRA_ERAS = (
+    (datetime.date(2026, 4, 1), "stfc",
+     "Science and Technology Facilities Council (STFC)"),
+    (datetime.date(2014, 4, 1), "ncas",
+     "National Centre for Atmospheric Science (NCAS)"),
+    (datetime.date.min, "cfarr",
+     "Chilbolton Facility for Atmospheric and Radio Research (CFARR), "
+     "Rutherford Appleton Laboratory, Science and Technology Facilities "
+     "Council (STFC)"),
+)
+
+
+def _instrument_key_candidates(tagname):
+    """Keys an instrument registry might file ``tagname`` under.
+
+    The stem first, then each era's organisation-prefixed form.  Registries
+    are shared with other projects and cannot all be rekeyed at once, so
+    the lookup bends rather than the files.
+    """
+    return (tagname,) + tuple(f"{prefix}-{tagname}"
+                              for _, prefix, _ in CAMRA_ERAS)
+
+
+def camra_era(day):
+    """``(prefix, institution)`` for whoever ran CAMRa on ``day``."""
+    for start, prefix, institution in CAMRA_ERAS:
+        if day >= start:
+            return prefix, institution
+    raise ValueError(f"no CAMRa era covers {day}")
+
+#: Loaded backlash tables, keyed by filename.
+_BACKLASH_CACHE = {}
+
+
+def _load_backlash(name):
+    """{day: backlash in degrees} from a CSV beside this module."""
+    if name in _BACKLASH_CACHE:
+        return _BACKLASH_CACHE[name]
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
+    table = {}
+    try:
+        with open(path) as handle:
+            for row in csv.DictReader(handle):
+                value = row.get("backlash", "").strip()
+                if not value or value == "nan":
+                    continue
+                try:
+                    table[row["day"].strip()] = float(value)
+                except ValueError:
+                    continue
+    except OSError as exc:
+        print(f"Backlash table {path} could not be read ({exc}); "
+              f"no backlash correction will be applied")
+    _BACKLASH_CACHE[name] = table
+    return table
+
+
+def get_azimuth_backlash(campaign, data_version, day):
+    """Azimuth backlash for one day, in degrees, or 0.0 if not measured."""
+    name = BACKLASH_TABLES.get((campaign, str(data_version)))
+    if not name or not day:
+        return 0.0
+    value = _load_backlash(name).get(str(day), 0.0)
+    print(f"Azimuth backlash for {campaign} v{data_version} {day}: "
+          f"{value:+.4f} deg" + ("" if value else " (none measured)"))
+    return value
 
 
 NOISE_HEADER = "timestamp,noiseh,noisev,noisex,sdnoiseh,sdnoisev,sdnoisex"
@@ -508,11 +625,18 @@ def get_hard_mask(campaign, data_version):
     return hard
 
 
-def get_angle_timing(campaign, data_version):
-    """Angle and ray-timing settings for one campaign and data version."""
+def get_angle_timing(campaign, data_version, day=None):
+    """Angle and ray-timing settings for one campaign and data version.
+
+    ``day`` as YYYYMMDD adds that day's azimuth backlash, which unlike
+    everything else here is measured per day rather than per version.
+    """
     timing = ANGLE_TIMING.get((campaign, str(data_version)), NO_ANGLE_TIMING)
     print(f"Angle timing for {campaign} v{data_version}: {timing}")
-    return dict(timing)
+    timing = dict(timing)
+    timing['azimuth_backlash'] = get_azimuth_backlash(campaign, data_version,
+                                                      day)
+    return timing
 
 
 def ray_centre_times(tsec):
@@ -528,7 +652,7 @@ def ray_centre_times(tsec):
 
 def read_camra_raw(filename, duration_offset=0.0, duration_offset_ppi=0.0,
                    time_at_ray_centre=False, angle_at_ray_centre=False,
-                   **kwargs):
+                   azimuth_backlash=0.0, **kwargs):
     """
     Read a netCDF raw file from CAMRa.
 
@@ -542,6 +666,12 @@ def read_camra_raw(filename, duration_offset=0.0, duration_offset_ppi=0.0,
         shift applied is ``(0.5*ray_duration + offset) * scan_rate``, so a
         measured lag of +d seconds is cancelled by passing -d.  Defaults of
         zero reproduce the pre-v1.0.2 behaviour.  See ANGLE_TIMING.
+    azimuth_backlash : float
+        Half the azimuth displacement between two PPIs of the same ground
+        travelling opposite ways, in degrees.  Applied with the sign of
+        the sweep, so it cancels the direction-reversing half of the
+        pointing error and leaves any static offset alone.  Zero, the
+        default, applies nothing.  See BACKLASH_TABLES.
     time_at_ray_centre : bool
         If True, move the ray timestamps back by half a ray, from the end of
         the dwell (the raw convention) to its centre, which is what CfRadial
@@ -829,6 +959,17 @@ def read_camra_raw(filename, duration_offset=0.0, duration_offset_ppi=0.0,
         elevation['data'] -= (angle_centring+duration_offset) * scan_rate ;
     elif scan_name == 'ppi':
         azimuth['data'] -= (angle_centring+duration_offset_ppi) * scan_rate ;
+
+    # Backlash is a property of the sweep, not of a ray, so it takes the
+    # sign of the sweep as a whole.  Per-ray signs would flip on any ray
+    # whose rate happens to cross zero and put that ray 2b away from its
+    # neighbours.
+    if scan_name == 'ppi' and azimuth_backlash:
+        sweep_sign = np.sign(np.median(scan_rate))
+        if sweep_sign:
+            azimuth['data'] = azimuth['data'] + azimuth_backlash * sweep_sign
+            print(f'Azimuth backlash {azimuth_backlash:+.4f} deg applied '
+                  f'with sweep sign {sweep_sign:+.0f}')
 
     if time_at_ray_centre:
         time['data'] = time['data'] - 0.5*ray_duration ;
@@ -1191,7 +1332,11 @@ def multi_camra2cfrad(
 
     print('Start to read raw file')
 
-    timing = get_angle_timing(campaign, data_version)
+    # The day comes off the raw filename, which carries a contiguous
+    # YYYYMMDDhhmmss stamp: radar-camra_20110310150346_ppi-raw.nc.
+    _stamp = re.search(r"(\d{8})\d{6}", os.path.basename(files[0]))
+    timing = get_angle_timing(campaign, data_version,
+                              _stamp.group(1) if _stamp else None)
 
     def _tsec(dtimes):
         """Raw ray times in the common units, on the configured convention."""
@@ -2728,7 +2873,12 @@ def cfradial_add_ncas_metadata(cfradfile, yaml_project_file, yaml_instrument_fil
     import yaml
     import pathlib
     
-    instrument_tagname = "ncas-radar-camra-1"
+    # The instrument's stable identity, with no organisation in it: the
+    # published name is this stem with the operating body's prefix, so
+    # ncas-radar-camra-1 after 01/04/2014 and cfarr-radar-camra-1 before.
+    # Keyed this way so the key does not have to be restated every time
+    # the radar changes hands, and so a PID can replace it later.
+    instrument_tagname = "radar-camra-1"
 
     # ---------------------------------------
     # Read metadata from YAML instrument file
@@ -2739,9 +2889,23 @@ def cfradial_add_ncas_metadata(cfradfile, yaml_project_file, yaml_instrument_fil
         except yaml.YAMLError as exc:
             print(exc)
 
-    for elem in instruments:
-        if instrument_tagname in elem:
-            instrument = elem[instrument_tagname]
+    # A registry may key the instrument under the neutral stem or under an
+    # organisation-prefixed name: the shared AMOF registry in
+    # ~/amof_instruments uses ncas-radar-camra-1, while this repo's own
+    # instrument_metadata.yml uses the stem.  Try the stem first, then each
+    # era's name, so neither file has to be edited to suit the other.
+    instrument = None
+    for _cand in _instrument_key_candidates(instrument_tagname):
+        for elem in instruments:
+            if _cand in elem:
+                instrument = elem[_cand]
+                break
+        if instrument is not None:
+            break
+    if instrument is None:
+        raise KeyError(
+            f"no entry for {instrument_tagname} in {yaml_instrument_file}; "
+            f"tried {_instrument_key_candidates(instrument_tagname)}")
 
     # -------------------------------------
     # Read metadata from YAML projects file
@@ -2760,12 +2924,27 @@ def cfradial_add_ncas_metadata(cfradfile, yaml_project_file, yaml_instrument_fil
         if tracking_tag in p:
             project = p[tracking_tag]
 
-    radar_name = instrument["instrument_name"].lower()
-    print(radar_name)
-
-    for n in project["ncas_instruments"]:
-        if radar_name in n:
-            project_instrument = n[radar_name]
+    # facility_instruments: the instruments the facility provided for this
+    # project, whichever facility that was -- CFARR before 01/04/2014, AMOF
+    # after.  The old ncas_instruments spelling is still accepted so that a
+    # YAML written before the rename keeps working.
+    #
+    # Matched on instrument_tagname and not on the published name: the two
+    # differ for the CFARR era, and the key has to be the part that does
+    # not move when the organisation does.
+    project_instrument = None
+    for _cand in _instrument_key_candidates(instrument_tagname):
+        for n in (project.get("facility_instruments")
+                  or project.get("ncas_instruments") or []):
+            if _cand in n:
+                project_instrument = n[_cand]
+                break
+        if project_instrument is not None:
+            break
+    if project_instrument is None:
+        raise KeyError(
+            f"no entry for {instrument_tagname} under facility_instruments "
+            f"in {yaml_project_file}")
 
     print(project_instrument)
 
@@ -2785,14 +2964,38 @@ def cfradial_add_ncas_metadata(cfradfile, yaml_project_file, yaml_instrument_fil
 
     dtstr = file_timestamp.strftime('%Y%m%d-%H%M%S');
     
+    # Who ran the radar when the scan was taken, which fixes both the
+    # published name and the operating institution.  Derived from the
+    # observation date rather than stated per campaign, because the eras
+    # are a property of the instrument and a campaign YAML written before
+    # the next handover would otherwise go quietly stale.
+    era_prefix, era_institution = camra_era(file_timestamp.date())
+    era_name = f"{era_prefix}-{instrument_tagname}"
+
+    # An explicit name in the campaign YAML still wins -- it is the escape
+    # hatch for anything the eras do not capture -- but a disagreement is
+    # worth saying out loud, because the usual cause is a YAML that has
+    # not caught up.
+    radar_name = project_instrument.get("instrument_name", era_name).lower()
+    if radar_name != era_name:
+        print(f"WARNING: {dtstr} falls in the {era_prefix.upper()} era, so "
+              f"this file would be named {era_name}, but the campaign YAML "
+              f"calls it {radar_name}. Using the YAML.")
+
     outpath = pathlib.Path(cfradfile).parent.resolve()
     outfile = os.path.join(outpath, f'{radar_name}_{location}_{dtstr}_{scan_name.replace("_", "-", 1)}_l1_v{data_version}.nc')
 
+    # os.replace and not a skip-if-exists: on a reprocess the target is
+    # left over from the previous run, and skipping the rename abandoned
+    # the freshly merged file under its intermediate name while the stale
+    # output survived to have metadata added to it.  That silently left
+    # seven DYMECS days in v1.2.0 without the noise subtraction they had
+    # just been reprocessed to get, and littered the tree with 3167
+    # intermediates.  A rerun has to win.
     if os.path.isfile(outfile):
-        print("The file already exists")
-    else:
-        # Rename the file
-        os.rename(cfradfile, outfile)
+        print(f"Replacing existing {os.path.basename(outfile)} with the "
+              f"output of this run")
+    os.replace(cfradfile, outfile)
     
     RadarDataset.close()
     
@@ -2826,8 +3029,20 @@ def cfradial_add_ncas_metadata(cfradfile, yaml_project_file, yaml_instrument_fil
     DS.creator_name = project_instrument["data_creator"]["name"]
     DS.creator_email = project_instrument["data_creator"]["email"]
     DS.creator_url = project_instrument["data_creator"]["pid"]
-    DS.institution = project_instrument["data_creator"]["institution"]
-    DS.instrument_name = instrument["instrument_name"]
+    DS.creator_institution = project_instrument["data_creator"]["institution"]
+
+    # institution is the body that operated the instrument, which need not
+    # be the one that produced this version of the data: CAMRa was CFARR's
+    # in 2011 and this reprocessing is STFC's in 2026.  Until now the file
+    # had only the one slot and the creator's institution went into it,
+    # which is why a 2011 observation could claim to be NCAS -- NCAS did
+    # not take CAMRa on until 01/04/2014.  A campaign that states its own
+    # institution gets it; the rest fall back to the creator's, which is
+    # what every file has said so far.
+    DS.institution = project_instrument.get("institution", era_institution)
+    # radar_name and not the instrument file's value, so the attribute
+    # inside the file agrees with the name on it.
+    DS.instrument_name = radar_name
     DS.instrument_software = project_instrument["instrument_software"]["name"]
     DS.instrument_software_version = project_instrument["instrument_software"]["version"]
     DS.instrument_manufacturer = instrument['instrument_manufacturer']

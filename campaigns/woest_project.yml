@@ -96,7 +96,7 @@
           pid: https://orcid.org/0000-0002-3763-0909
 
 
-    ncas_instruments:
+    facility_instruments:
       - ncas-mobile-ka-band-radar-1:
           title: Moment data from NCAS Mobile Ka-band Cloud Radar (Kepler) at MOD Lyneham, UK
           source: NCAS Ka-Band Mobile Cloud Radar unit 1
@@ -123,9 +123,9 @@
             version: /home/vin/WORK/MBR3_XCRL_B3XC/ews/rx_client/Debug/rx_client 20161014-1951
           data_creator: 
             name: Chris Walden
-            email: chris.walden@ncas.ac.uk
+            email: chris.walden@stfc.ac.uk
             pid: https://orcid.org/0000-0002-5718-466X
-            institution: National Centre for Atmospheric Science (NCAS)
+            institution: Science and Technology Facilities Council (STFC)
           processing_software:
             url:  https://github.com/longlostjames/kepler-radar-utils/releases/tag/v1.0.1
             version: v1.0.1
@@ -137,7 +137,7 @@
             Users should acknowledge the National Centre for Atmospheric Science (NCAS) as the data provider.
           usage:
             - bespoke scanning
-      - ncas-radar-camra-1:
+      - radar-camra-1:
           title: Moment data from CAMRa Radar
           source: NCAS S-Band CAMRa Weather Radar unit 1
           platform:
@@ -150,9 +150,9 @@
             version: Revision 57
           data_creator: 
             name: Chris Walden
-            email: chris.walden@ncas.ac.uk
+            email: chris.walden@stfc.ac.uk
             pid: https://orcid.org/0000-0002-5718-466X
-            institution: National Centre for Atmospheric Science (NCAS) and Science and Technology Facilities Council (STFC) as part of UK Research and Innovation (UKRI)
+            institution: Science and Technology Facilities Council (STFC)
           data_licence: This dataset is released for use under the Open Government Licence, OGL-UK-3.0 (see https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
           acknowledgement: |-
             This dataset was developed as part of the activity "WesCon - Observing the Evolving Structures of Turbulence (WOEST)", funded by 
@@ -182,9 +182,9 @@
             - standard operation
           data_creator:
             name: Chris Walden
-            email: chris.walden@ncas.ac.uk
+            email: chris.walden@stfc.ac.uk
             pid: https://orcid.org/0000-0002-5718-466X
-            institution: National Centre for Atmospheric Science (NCAS) and Science and Technology Facilities Council (STFC) as part of UK Research and Innovation (UKRI)
+            institution: Science and Technology Facilities Council (STFC)
           data_licence: This dataset is released for use under the Open Government Licence, OGL-UK-3.0 (see https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
           acknowledgement: |-
             This dataset was developed as part of the activity "WesCon - Observing the Evolving Structures of Turbulence (WOEST)", funded by 

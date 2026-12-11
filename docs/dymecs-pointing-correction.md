@@ -1,10 +1,15 @@
-# CAMRa antenna pointing in DYMECS: a half-dwell error, and its correction
+# CAMRa antenna pointing in DYMECS: two errors, and their corrections
 
-**Status:** finding confirmed; correction implemented, reprocessing complete
-and verified against ground clutter across all 89 days.
+**Status:** two separate defects, both now corrected. The half-dwell error
+is confirmed, corrected and verified against ground clutter across all 89
+days, and released as **v1.2.0**. The azimuth backlash is confirmed,
+measured per day, corrected, and the whole 89-day campaign reprocessed as
+**v1.3.0** and re-verified — the worst day falls from 0.120° to 0.002°.
 **Date:** 2026-12-09.
-**Affects:** DYMECS CAMRa L1 v1.0.0 and v1.1.0 (2011–2012). Other campaigns
-are unaffected by this particular defect, though see "Loose ends".
+**Affects:** the half-dwell error, DYMECS CAMRa L1 v1.0.0 and v1.1.0; the
+backlash, those and v1.2.0 (2011–2012). Other campaigns are unaffected by
+the half-dwell error; the backlash has not been looked for elsewhere. See
+"Loose ends".
 
 ---
 
@@ -32,6 +37,16 @@ dwell, so the assumption is correct there. DYMECS alone is the exception.
 The fix is to drop the half-dwell term for DYMECS and apply only a small
 residual offset of −7.6 ms (elevation) and −9.6 ms (azimuth). This is being
 released as DYMECS L1 **v1.2.0**.
+
+A **second, independent** error remains after that one is fixed: azimuth
+backlash, a constant angular offset taken up when the drive reverses. It
+too reverses with scan direction, but unlike the half-dwell error it does
+not scale with scan rate, which is why the v1.2.0 verification — a fit of
+residual against rate — could not see it. It varies from day to day with a
+spread of 0.022°, reaching −0.120° on 2011-05-23 and about +0.06° on the
+three March 2011 days. Correcting it per day is **v1.3.0**, which reduces
+the expected residual direction-dependent pointing error to 0.008° — below
+the 0.012° floor of the measurement that found it.
 
 ---
 
@@ -270,9 +285,157 @@ with a spread of about 6 ms.
 No single constant can remove that, and v1.2.0 does not try to. At a
 typical 0.4°/s RHI rate, 21 ms is about 0.008° — well inside the beamwidth,
 and an order of magnitude smaller than the half-dwell error this release
-corrects — but on the worst days it reaches roughly 0.03°. Whether this is
-genuine day-to-day behaviour of the antenna or a limitation of the clutter
-measurement has not been established.
+corrects — but on the worst days it reaches roughly 0.03°.
+
+This was later established, on the azimuth axis at least, to be genuine
+antenna behaviour rather than measurement noise: it is backlash, and
+v1.3.0 corrects it per day. See *A second error: azimuth backlash* below.
+The "about 6 ms" quoted here for azimuth is an artefact of expressing a
+constant angular offset as a timing residual — divide a fixed angle by a
+range of scan rates and it looks small and inconsistent rather than
+constant. On the elevation axis the same analysis finds nothing above its
+own noise floor.
+
+## A second error: azimuth backlash (v1.3.0)
+
+The day-to-day variability above turned out to be worth chasing, and on the
+azimuth axis it is not measurement noise. It is **backlash**: a constant
+angular offset taken up when the drive reverses, so the ground appears at
++b on a decreasing sweep and −b on an increasing one.
+
+### Why v1.2.0's verification could not see it
+
+Everything in `ANGLE_TIMING` is proportional to `scan_rate`. Backlash is
+not, so no value of `duration_offset_ppi` can express it, and a fit of
+residual against rate — which is exactly how v1.2.0 was verified — returns
+zero for it. The campaign mean is also zero (+0.0008 ± 0.0031° as a
+displacement), because b is as often negative as positive. A correct
+campaign-wide verification and a substantial per-day error are entirely
+compatible here.
+
+### A sharper measurement
+
+The Gaussian-peak method used for the half-dwell work fits the handful of
+isolated clutter targets a scan offers, and on a single pair that is too
+few. On 2011-03-10 it gives +0.034 ± 0.033° from 13 targets — consistent
+with zero. `backlash_survey.py` instead interpolates the whole clutter
+field onto a fine angle grid and correlates the two scans, refining the
+peak with a parabola. The same pair gives **+0.1176°** against a
+same-direction control of +0.008°.
+
+It was validated by injecting known shifts into a real scan and recovering
+them to 0.0001°, and by presenting one scan's rays in reverse storage
+order, which returns exactly zero. Same-direction pairs are measured
+throughout and are the floor the opposed numbers must beat.
+
+### What it finds
+
+Over 72 days, 61 with an opposed PPI pair:
+
+| | sd | mean |
+|---|---|---|
+| opposed day medians | 0.0243° | +0.0008 ± 0.0031° |
+| same-direction controls | 0.0124° | +0.0009 ± 0.0015° |
+
+After removing the measurement contribution, the true spread of b is
+**0.0222°**. Most days are well inside 0.02°; a few are not:
+
+| day | pairs | b |
+|---|---|---|
+| 2011-05-23 | 33 | −0.1204 ± 0.0022° |
+| 2011-03-30 | 1 | +0.0661° |
+| 2011-03-18 | 1 | +0.0628° |
+| 2011-03-10 | 8 | +0.0592 ± 0.0046° |
+| 2011-06-15 | 2 | +0.0392 ± 0.0091° |
+| 2012-05-11 | 54 | −0.0288 ± 0.0018° |
+
+### The elevation axis needs nothing
+
+The same method over 56 days gives b = +0.0054 ± 0.0015° with a
+day-to-day scatter of 0.0100° against a control scatter of 0.0258°. The
+signal is smaller than its own floor, so there is nothing to correct, and
+v1.3.0 leaves elevation alone.
+
+### The blanking sector is not a pointing reference
+
+The transmitter blanking sector visibly moves between opposed scans, and
+it is tempting to use that hard edge instead of fuzzy clutter. It must not
+be used. It moves **the opposite way to the clutter** and by much more —
+−0.106° on 2011-03-10 where the clutter moves +0.118°, and up to −0.32° at
+2.08°/s. It also scales with scan rate, implying a lag of order 80 ms.
+
+The radar system blocks the transmitter on its own clock, so the sector is
+cut in time rather than on the ground, and lands further along whichever
+way the dish is turning. A pointing error cannot move two ground-fixed
+features in opposite directions; this one is not ground-fixed. Nothing in
+v1.3.0 corrects it — the blanked rays hold no data to move — but note that
+**the blanked sector's apparent azimuth extent is direction-dependent by up
+to 0.3°**, so masking by nominal blanking azimuths will clip the wrong rays
+on one direction and miss blanked rays on the other.
+
+### What v1.3.0 applies
+
+Each day's correction is its measured b **shrunk by its own uncertainty**,
+`b × s²/(s² + σ²)` with s = 0.0222° the population spread. A day resting on
+54 pairs keeps 99.9% of its value; one resting on a single pair keeps 29%.
+This is better than either alternative:
+
+| rule | residual pointing error |
+|---|---|
+| apply nothing | 0.0222° |
+| apply the raw measurement | 0.0099° |
+| hard threshold at 2σ | 0.0108° |
+| **shrink by uncertainty** | **0.0079°** |
+
+A hard threshold discards real signal on small but well-measured days; the
+raw measurement injects noise on the single-pair days. Shrinkage avoids
+both and needs no arbitrary cut.
+
+The correction is applied as `azimuth += b × sign(sweep)`, taking the sign
+of the sweep as a whole rather than of each ray. It removes the
+direction-reversing half of the error and leaves any static offset
+untouched — an opposed-pair method is blind to a static offset and must not
+pretend otherwise.
+
+**Days with no opposed pair get zero, not a neighbour's value.** Noise
+levels drift slowly and can be borrowed across a fortnight; b does not, and
+consecutive days differ by more than the campaign spread, so borrowing
+would import noise rather than reduce it. Eleven of the 72 days are in this
+position.
+
+### Verifying the reprocessed tree
+
+The whole campaign — 89 days, 25,009 scans — was reprocessed to v1.3.0 and
+the same correlation measurement run again against the output. Repeating a
+measurement on data corrected using that measurement is an *in-sample*
+test, so it cannot confirm the 0.0079° figure above; what it can do, and
+does, is confirm the correction was applied with the right sign and
+magnitude. An inverted sign would have tripled the residual to ~0.066°
+rather than shrinking it.
+
+| | v1.2.0 | v1.3.0 |
+|---|---|---|
+| rms b over 61 measurable days | 0.0241° | 0.0044° |
+| worst day (2011-05-23) | −0.1204° | −0.0015° |
+| worst remaining residual | — | 0.0192° |
+| same-direction control scatter | 0.0124° | 0.0122° |
+
+The control scatter is unchanged, as it must be: the correction is applied
+with the sign of the sweep, so it cancels exactly between two scans going
+the same way and can neither help nor harm them.
+
+The pattern across days is the shrinkage working as designed. Days resting
+on many pairs are nulled outright — 2011-05-23 from 33 pairs to −0.0015°,
+2012-05-11 from 54 pairs to −0.0010°. Days resting on one pair keep a
+deliberate residual, because only part of their measurement was trusted:
+2011-03-30 was measured at +0.0661°, had +0.0494° applied, and retains
++0.0167°. That is the intended trade — a single-pair measurement is more
+noise than signal, and applying it whole would have been worse on average.
+
+On the pair that first exposed the problem, 2011-03-10 15:03:46 against
+15:14:17, the displacement falls from −0.1151° to −0.0015°, while the two
+same-direction controls from the same day are unchanged to four decimal
+places.
 
 ## What this means if you have used earlier DYMECS data
 
@@ -291,6 +454,16 @@ measurement has not been established.
   `(0.5 × ray_duration − 0.056) × scan_rate` for PPI, which is near zero at
   0.115 s and grows from there. For v1.0.0 substitute the offsets that
   version used, −0.050 and −0.118.
+- **v1.2.0 angles carry the uncorrected backlash**, up to 0.120° per sweep
+  and 0.24° between opposed sweeps on the worst day.
+- **Seven v1.2.0 days are also missing their noise subtraction**, an
+  unrelated processing fault: 2012-01-27, 2012-01-30, 2012-02-07,
+  2012-02-09, 2012-04-02, 2012-08-14 and 2012-08-17. A rerun wrote the
+  corrected file under an intermediate name, found the stale output
+  already in place, and skipped the rename, so the stale file survived.
+  The symptom is far more finite gates than neighbouring days — on
+  2012-08-17, 287,712 against 98,919. These days are correct in v1.3.0,
+  and the rename now overwrites unconditionally.
 
 ## Loose ends
 
@@ -305,11 +478,18 @@ These were found in passing and are **not** addressed by v1.2.0:
   being correct for PICASSO too.
 - **The raw `time` convention for DYMECS** remains untested, as above.
 - **Day-to-day variability on the elevation axis** (~21 ms sd), described
-  above, is not corrected and not explained.
+  above, is not corrected. Re-measured by correlation over 56 days it comes
+  to b = +0.0054 ± 0.0015° with a scatter of 0.0100° against a control
+  scatter of 0.0258°, i.e. below the floor of the method, so there is
+  currently nothing to act on.
+- **A static azimuth offset**, if any, is invisible to all of this. Opposed
+  pairs measure only the direction-reversing half of a pointing error; a
+  constant offset common to both directions cancels exactly and would need
+  an absolute reference, such as a surveyed target or the sun.
 
 ## Reproducing the analysis
 
-Three scripts in the repository, all runnable standalone:
+Four scripts in the repository, all runnable standalone:
 
 - `pointing_check.py` — the original per-day clutter measurement. Answers
   "what is the residual on this day at this scan rate". Note that it takes a
@@ -321,6 +501,10 @@ Three scripts in the repository, all runnable standalone:
   Writes a CSV.
 - `pointing_fit.py` — fits the competing models to that CSV, including the
   τ-vs-dwell regression that identifies the cause.
+- `backlash_survey.py` — the correlation measurement used for v1.3.0. Finds
+  the direction-reversing offset per day on either axis, from the whole
+  clutter field rather than from isolated peaks, and reports the
+  same-direction control alongside every number.
 
 Typical use:
 
@@ -332,6 +516,28 @@ python pointing_survey.py rhi --root <L1 tree> --days <day list> \
 python pointing_fit.py pairs.csv --applied-offset -0.072
 python pointing_fit.py control.csv --applied-offset -0.072
 ```
+
+For the backlash measurement:
+
+```
+python backlash_survey.py ppi --root <L1 tree> --days <day list> \
+    --max-gap-s 86400 --max-scans 100 --out backlash_ppi.csv
+python backlash_survey.py rhi --root <L1 tree> --days <day list> \
+    --max-gap-s 86400 --max-scans 100 --out backlash_rhi.csv
+```
+
+Two settings there are not arbitrary. `--max-gap-s 86400` lets a pair span
+the whole day: clutter is static, and widening the gap from 2 h to 24 h
+*improved* the same-direction control floor (0.0149° → 0.0109°) while
+raising the median from 6 to 9 pairs per day, so the extra pairs cost
+nothing. The scan cap samples evenly across the day rather than taking the
+first N files — on 2012-07-11 the head of the day gives b = −0.043° from
+its single pair and the whole day gives +0.004° from three.
+
+Do **not** widen the rate tolerance to collect more pairs. It looks
+harmless, since backlash does not depend on rate, but the same-direction
+controls degrade from 0.008° to 0.047° when rates are mixed, which means
+something rate-dependent is still in there.
 
 Always run the same-direction control alongside. It is the thing that
 distinguishes a real direction-reversing error from an artefact of the peak

@@ -47,7 +47,7 @@ tracking_tag = 'CRF_85';
 
 campaign = 'dymecs';
 
-data_version = "1.2.0"
+data_version = "1.3.0"
 inpath = None
 outpath = None
 

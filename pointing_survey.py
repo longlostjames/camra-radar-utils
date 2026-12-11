@@ -151,6 +151,12 @@ def main(argv=None):
     p.add_argument("--rate-tol", type=float, default=0.03,
                    help="how closely the two members of a pair must agree "
                         "on rate, deg/s (default: %(default)s)")
+    p.add_argument("--max-gap-s", type=float,
+                   help="how far apart in time the two members of a pair "
+                        "may be, seconds.  Clutter is static, so a wide "
+                        "gap costs only whatever the propagation did in "
+                        "between; widening it is often the only way to get "
+                        "a useful number of pairs out of a sparse day.")
     p.add_argument("--min-dbz", type=float)
     p.add_argument("--range", type=float, nargs=2, metavar=("LO", "HI"))
     p.add_argument("--out", help="write the per-pair table here as CSV")
@@ -159,6 +165,8 @@ def main(argv=None):
 
     cfg = dict(pc.AXIS_DEFAULTS[args.axis])
     cfg["rate_tol"] = args.rate_tol
+    if args.max_gap_s is not None:
+        cfg["max_gap_s"] = args.max_gap_s
     if args.min_dbz is not None:
         cfg["min_dbz"] = args.min_dbz
     if args.range is not None:

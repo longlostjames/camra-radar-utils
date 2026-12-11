@@ -1866,11 +1866,32 @@ def load_yaml_config(yaml_project_file: str, yaml_instrument_file: str) -> Dict[
         
         print(f"Loading configuration from: {yaml_project_file}")
         
-        # Navigate through YAML structure for CAMRa radar
-        if 'ncas_instruments' in project_data:
-            for instrument in project_data['ncas_instruments']:
-                if 'ncas-radar-camra-1' in instrument:
-                    radar_config = instrument['ncas-radar-camra-1']
+        # Navigate through YAML structure for CAMRa radar.
+        #
+        # The file is a list of {tracking_tag: {...}} documents, so the
+        # instrument list sits one level down.  This used to test
+        # "'ncas_instruments' in project_data" against the list itself,
+        # which is never true, so the block never ran and the function
+        # always returned the defaults set above.  Nothing calls it at
+        # present, which is why that went unnoticed.
+        _bodies = []
+        for _entry in (project_data if isinstance(project_data, list)
+                       else [project_data]):
+            if isinstance(_entry, dict):
+                _bodies.extend(v for v in _entry.values()
+                               if isinstance(v, dict))
+
+        _instruments = []
+        for _body in _bodies:
+            # facility_instruments is the current spelling; ncas_instruments
+            # is accepted so an older YAML still works.
+            _instruments = (_body.get('facility_instruments')
+                            or _body.get('ncas_instruments') or _instruments)
+
+        if _instruments:
+            for instrument in _instruments:
+                if 'radar-camra-1' in instrument:
+                    radar_config = instrument['radar-camra-1']
                     
                     # Extract processing software version
                     if 'processing_software' in radar_config and 'version' in radar_config['processing_software']:

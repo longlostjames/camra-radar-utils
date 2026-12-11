@@ -81,10 +81,19 @@
           institution: McGill University
           pid: https://orcid.org/0000-0001-8748-3700
 
-    ncas_instruments:
-      - ncas-radar-camra-1:
+    facility_instruments:
+      # Keyed by the instrument's stable identity, with no organisation in
+      # it, which is how the processing finds this entry.  The published
+      # name and the operating institution are not stated here: they are
+      # derived from the date of each observation by CAMRA_ERAS in
+      # camra_utils.py, because they change when the radar changes hands
+      # and a campaign file cannot know about a handover written after it.
+      # DYMECS ran in 2011-2012, so its files go out as
+      # cfarr-radar-camra-1 with CFARR as the institution.  An
+      # instrument_name or institution key here would override that.
+      - radar-camra-1:
           title: Moment data from CAMRa Radar
-          source: NCAS S-Band CAMRa Weather Radar unit 1
+          source: CFARR S-Band CAMRa Weather Radar unit 1
           platform:
             location: CAO
             type: stationary_platform
@@ -95,14 +104,16 @@
             version: Not known
           data_creator: 
             name: Chris Walden
-            email: chris.walden@ncas.ac.uk
+            email: chris.walden@stfc.ac.uk
             pid: https://orcid.org/0000-0002-5718-466X
-            institution: National Centre for Atmospheric Science (NCAS) and Science and Technology Facilities Council (STFC) as part of UK Research and Innovation (UKRI)
+            institution: Science and Technology Facilities Council (STFC)
           data_licence: This dataset is released for use under the Open Government Licence, OGL-UK-3.0 (see https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
           acknowledgement: |-
-            This dataset was collected as part of the activity "Dynamical and microphysical evolution of convective storms (DYMECS)", funded by 
-            Natural Environment Research Council (NERC) Grant NE/I009965/1. This version has been reprocessed by the National Centre for Atmospheric Science (NCAS).
-            It uses instrumentation provided by the Chilbolton Facility for Atmospheric and Radio Research (CFARR), which was funded as part of NERC National Capability.
-            Users should acknowledge UK Research and Innovation as the data provider (in partnership with the NCAS).
+            This dataset was collected as part of the activity "Dynamical and microphysical evolution of convective storms (DYMECS)", funded by
+            Natural Environment Research Council (NERC) Grant NE/I009965/1. The observations were made with the Chilbolton Advanced Meteorological
+            Radar (CAMRa), operated at the time by the Chilbolton Facility for Atmospheric and Radio Research (CFARR) and funded by NERC through
+            its Services and Facilities portfolio. CAMRa did not become part of the National Centre for Atmospheric Science (NCAS) until
+            1 April 2014. This version has been reprocessed by the Science and Technology Facilities Council (STFC).
+            Users should acknowledge UK Research and Innovation as the data provider.
           usage: 
             - bespoke scanning
